@@ -8,7 +8,7 @@ export const IN_TYPES = {
   analog: { name: "แอนะล็อกอื่น", part: "เช่น ระดับน้ำ ฝน แรงดัน 0–3.3V", unit: "%", kind: "analog", a: 0, b: 4095, low0: "ต่ำสุด", high0: "สูงสุด", icon: "wave", color: "var(--c-soil)" },
   float: { name: "ลูกลอยในถังน้ำ", part: "ล็อกปั๊มเมื่อน้ำหมด", kind: "digital", low: true, words: ["น้ำหมด", "มีน้ำ"], icon: "tank" },
   pir: { name: "ตรวจจับการเคลื่อนไหว", part: "โมดูล PIR (ขา OUT)", kind: "digital", low: false, words: ["ไม่พบ", "พบการเคลื่อนไหว"], icon: "eye" },
-  button: { name: "สวิตช์หรือปุ่ม", part: "ต่อระหว่างขากับ GND", kind: "digital", low: true, words: ["ปิด", "เปิด"], icon: "hand" },
+  button: { name: "สวิตช์หรือปุ่ม", part: "ใส่เฉพาะตู้ที่มีปุ่ม ต่อระหว่างขากับ GND", kind: "digital", low: true, words: ["ปิด", "เปิด"], icon: "hand" },
 };
 export const OUT_TYPES = {
   pump: { name: "ปั๊มน้ำ", part: "ผ่านรีเลย์ หยุดเองใน 300 วินาที", icon: "drop" },
@@ -55,6 +55,10 @@ export function addInput(s, type) {
   s.in[id] = { type, pin, name: numbered(s.in, T.label || T.name) };
   if (T.kind === "analog") Object.assign(s.in[id], { a: T.a, b: T.b });
   if (T.kind === "digital") s.in[id].low = T.low;
+  if (type === "button") {                        // ปุ่มใหม่สั่ง OUTPUT ตัวแรกที่ยังไม่มีปุ่ม
+    const outs = entries(s.out).map(([k]) => k), taken = entries(s.in).map(([, x]) => x.out);
+    setButton(s, s.in[id], outs.find((k) => !taken.includes(k)) || outs[0]);
+  }
   return id;
 }
 export function addOutput(s, type) {
@@ -63,6 +67,14 @@ export function addOutput(s, type) {
   s.out[id] = { type, pin, name: numbered(s.out, OUT_TYPES[type].name), low: true };
   return id;
 }
+/** ให้ปุ่มหน้าตู้สั่ง OUTPUT นี้ (ว่าง = ไม่สั่งโดยตรง ใช้เป็นเงื่อนไขอย่างเดียว) ปั๊มและวาล์วต้องมีเวลาสูงสุดเสมอ */
+export function setButton(s, x, out) {
+  if (!s.out[out]) { delete x.out; delete x.sec; delete x.latch; return; }
+  x.out = out;
+  if (isWater(s.out[out].type)) x.sec = Math.max(1, Math.min(300, Math.round(x.sec) || 60)); else delete x.sec;
+}
+/** ตู้นี้มีปุ่มที่สั่ง OUTPUT ได้หรือไม่ */
+export const hasPanel = (s) => entries(s?.in).some(([, x]) => x.type === "button" && s.out?.[x.out]);
 function numbered(o, name) {
   const names = entries(o).map(([, x]) => x.name);
   for (let i = 1; ; i++) { const n = i === 1 ? name : `${name} ${i}`; if (!names.includes(n)) return n; }
@@ -70,6 +82,7 @@ function numbered(o, name) {
 /** ลบขา พร้อมเงื่อนไขที่อ้างถึง คืนจำนวนเงื่อนไขที่ถูกลบ */
 export function removeIo(s, dir, id) {
   delete s[dir][id];
+  if (dir === "out") for (const [, x] of entries(s.in)) if (x.out === id) setButton(s, x, null);
   let n = 0;
   for (const [k, r] of entries(s.rules)) if (r.out === id || [r.c0, r.c1].some((c) => c && c.in.slice(0, 2) === id)) { delete s.rules[k]; n++; }
   return n;

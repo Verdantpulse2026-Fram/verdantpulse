@@ -1,11 +1,11 @@
 import { h, keep, text, icon, run, fmt } from "../ui.js";
-import { S, MODES, SRC, device, isOnline, now, select, sendCommand, setMode, commandStatus, mainChannel, tankState, troubles, synced } from "../store.js";
+import { S, MODES, SRC, device, isOnline, now, select, sendCommand, setMode, commandStatus, mainChannel, tankState, troubles, synced, panelBlock } from "../store.js";
 import * as M from "../model.js";
 import { createScene } from "../scene.js";
 import { chartSet, toRows } from "../charts.js";
 import { emptyGarden } from "./devices.js";
 
-const MODE_ICON = { auto: "leaf", manual: "hand", off: "stop" };
+const MODE_ICON = { auto: "leaf", manual: "monitor", panel: "hand", off: "stop" };
 const DAY = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 
 /** เวลาถัดไปของเงื่อนไขแบบตั้งเวลา */
@@ -33,14 +33,19 @@ export function dashboard() {
   const heroName = h("span"), heroNum = h("strong", { class: "hero-num" }), heroNote = h("p", { class: "soil-note" });
   const foreign = h("div");
 
-  let sec = +(localStorage.getItem("vp-sec") || 20);
+  let asked = null, sec = +(localStorage.getItem("vp-sec") || 20);
   const modeBtns = Object.entries(MODES).map(([k, m]) => h("button", {
-    type: "button", role: "radio", class: "mode", "data-k": k, onclick: (e) => run(e.currentTarget, () => setMode(S.current, k)),
+    type: "button", role: "radio", class: "mode", "data-k": k, onclick: (e) => {
+      const no = k === "panel" && device() && panelBlock(device());
+      asked = no ? S.current : null;               // กดโหมดที่ยังใช้ไม่ได้ = บอกเหตุผลแทน
+      if (no) return update();
+      run(e.currentTarget, () => setMode(S.current, k));
+    },
   }, icon(MODE_ICON[k], 24), h("b", {}, m.name)));
-  const modeHint = h("p", { class: "hint" }), outBox = h("div", { class: "outs" });
+  const modeHint = h("p", { class: "hint" }), modeWhy = h("div", { role: "status" }), outBox = h("div", { class: "outs" });
   const panel = h("section", { class: "panel", "aria-label": "แผงควบคุม" },
     h("h2", {}, "ให้ระบบทำงานแบบไหน"),
-    h("div", { class: "modes", role: "radiogroup", "aria-label": "โหมดการทำงาน" }, modeBtns), modeHint, outBox);
+    h("div", { class: "modes", role: "radiogroup", "aria-label": "โหมดการทำงาน" }, modeBtns), modeHint, modeWhy, outBox);
 
   const facts = h("dl", { class: "facts" }), alertBox = h("div", { class: "alerts" }), chartBox = h("div");
   const main = h("div", {},
@@ -91,7 +96,7 @@ export function dashboard() {
       let cs = commandStatus(S.current, r.id);
       if (cs?.result === "started" && !live) cs = null;
       const waiting = cs?.state === "waiting";
-      const blocked = !on ? "ต้องรอให้ ESP32 ออนไลน์ก่อนจึงสั่งได้" : live ? "" : mode === "off" ? "เปลี่ยนจากโหมดหยุดทั้งหมดก่อนจึงสั่งได้" : r.x.type === "pump" && tank === false ? "เติมน้ำในถังก่อนจึงสั่งได้" : "";
+      const blocked = !on ? "ต้องรอให้ ESP32 ออนไลน์ก่อนจึงสั่งได้" : live ? "" : mode === "off" ? "เปลี่ยนจากโหมดหยุดทั้งหมดก่อนจึงสั่งได้" : mode === "panel" ? "ตอนนี้ให้เปิดที่หน้าตู้ ถ้าจะเปิดจากที่นี่ให้เลือก “สั่งจาก Dashboard”" : r.x.type === "pump" && tank === false ? "เติมน้ำในถังก่อนจึงสั่งได้" : "";
       if (blocked && cs?.state === "ok") cs = null;
       r.btn.disabled = !!blocked || waiting;
       const state = live ? `เปิดอยู่ · ${SRC[st.src] || ""}${st.left != null ? ` · เหลือ ${left(st.left)}` : ""}` : "";
@@ -139,7 +144,10 @@ export function dashboard() {
     heroNum.classList.toggle("words", !!hero?.words);
     text(heroNote, !hero ? "เพิ่ม INPUT ในหน้าอุปกรณ์" : val == null ? "ยังไม่มีค่าจากเซนเซอร์" : (on ? "" : "ค่าล่าสุดก่อนออฟไลน์ ") + (isSoil && hr?.c0.op === "lt" ? (val < hr.c0.v ? "ดินแห้ง ถึงเวลารดน้ำ" : "ความชื้นพอดี") : ""));
 
-    for (const b of modeBtns) b.setAttribute("aria-checked", b.dataset.k === mode);
+    const noPanel = panelBlock(d);
+    for (const b of modeBtns) { b.setAttribute("aria-checked", b.dataset.k === mode); if (b.dataset.k === "panel") b.classList.toggle("dim", !!noPanel && mode !== "panel"); }
+    keep(modeWhy, [S.current, noPanel, noPanel && (mode === "panel" || asked === S.current)], () => !noPanel || (mode !== "panel" && asked !== S.current) ? [] : h("p", { class: "alert" }, icon("hand"), h("span", {},
+      noPanel === "button" ? "ตู้นี้ยังไม่ได้ตั้งปุ่ม ถ้าตู้มีปุ่มจริง " : "โปรแกรมในบอร์ดยังเป็นรุ่นเก่า ไม่รู้จักปุ่มหน้าตู้ ", h("a", { href: `#/setup/${S.current}` }, noPanel === "button" ? "เพิ่ม INPUT สวิตช์หรือปุ่ม" : "เสียบ USB แล้วอัปโหลดอีกครั้ง"))));
     const pending = st.mode !== mode || !synced(d);
     text(modeHint, !never && pending ? (on ? "บันทึกแล้ว กำลังรอ ESP32 รับค่าใหม่" : "บันทึกแล้ว ESP32 จะรับค่าใหม่เมื่อกลับมาออนไลน์") : MODES[mode].hint);
     keep(outBox, [S.current, d.setup.out], () => buildOutputs(d));

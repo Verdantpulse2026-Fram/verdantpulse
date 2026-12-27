@@ -58,7 +58,7 @@ function seed() {
   const dev = (name, place, plant, owner, ago, mode, setup, v, state) => ({
     meta: { name, place, plant, owner, deviceUid: "sim-" + name, createdAt: now - ago },
     control: { mode, rev: 1 }, setup,
-    state: { v, o: Object.fromEntries(Object.keys(setup.out).map((o) => [o, { on: false }])), rssi: -58, mode, rev: 1, fw: "2.0.0", up: 86400, ...state },
+    state: { v, o: Object.fromEntries(Object.keys(setup.out).map((o) => [o, { on: false }])), rssi: -58, mode, rev: 1, fw: "2.1.0", up: 86400, ...state },
   });
   const read = (x, t, tank = 1) => { const c = climate(t); return { i0: r1(x.soil), i1: c.temp, i1h: c.hum, i2: tank }; };
   return {
@@ -179,7 +179,7 @@ export function createDemoBackend() {
       }
       s.engine.step(v);
       for (const [o, cmd] of Object.entries(d.control.cmd || {})) if (cmd.id !== s.seen[o]) { s.seen[o] = cmd.id; ch[`devices/${id}/ack/${o}`] = { id: cmd.id, result: s.engine.command(cmd, o), at: now }; }
-      ch[`devices/${id}/state`] = { v, o: s.engine.state(), mode: d.control.mode, rev: s.rev, rssi: -58 + Math.round(Math.sin(now / 20000) * 4), fw: "2.0.0", up: Math.round((now - d.meta.createdAt) / 1000), lastSeen: now, ...(s.engine.lastWater && { lastWater: s.engine.lastWater }) };
+      ch[`devices/${id}/state`] = { v, o: s.engine.state(), mode: d.control.mode, rev: s.rev, rssi: -58 + Math.round(Math.sin(now / 20000) * 4), fw: "2.1.0", up: Math.round((now - d.meta.createdAt) / 1000), lastSeen: now, ...(s.engine.lastWater && { lastWater: s.engine.lastWater }) };
       const hk = slotKey(now), slotT = Math.floor(now / SLOT) * SLOT;
       if ((tree.history?.[id]?.[hk]?.t ?? 0) < slotT) ch[`history/${id}/${hk}`] = { t: now, v };
     }

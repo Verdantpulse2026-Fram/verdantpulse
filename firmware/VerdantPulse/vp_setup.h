@@ -14,9 +14,9 @@ inline OutType outType(const char* s) {
   for (uint8_t i = 1; i < 7; i++) if (!strcmp(s, N[i])) return (OutType)i;
   return OUT_NONE;
 }
-inline Mode modeOf(const char* s) { return !strcmp(s, "auto") ? MODE_AUTO : !strcmp(s, "off") ? MODE_OFF : MODE_MANUAL; }
-inline const char* modeName(Mode m) { return m == MODE_AUTO ? "auto" : m == MODE_OFF ? "off" : "manual"; }
-inline const char* srcName(uint8_t s) { return s == SRC_RULE ? "rule" : s == SRC_TIME ? "time" : "manual"; }
+inline Mode modeOf(const char* s) { return !strcmp(s, "auto") ? MODE_AUTO : !strcmp(s, "off") ? MODE_OFF : !strcmp(s, "panel") ? MODE_PANEL : MODE_MANUAL; }
+inline const char* modeName(Mode m) { return m == MODE_AUTO ? "auto" : m == MODE_OFF ? "off" : m == MODE_PANEL ? "panel" : "manual"; }
+inline const char* srcName(uint8_t s) { return s == SRC_RULE ? "rule" : s == SRC_TIME ? "time" : s == SRC_PANEL ? "panel" : "manual"; }
 
 // "i0" -> 0, "i0h" -> 1, "i3" -> 6
 inline int channelOf(const char* s) {
@@ -38,6 +38,9 @@ inline bool parseCond(JsonObjectConst j, const Setup& s, Cond& c) {
   c.v = j["v"];
   return true;
 }
+
+// "o0" -> 0 เฉพาะ OUTPUT ที่ตั้งไว้จริง มิฉะนั้น -1
+inline int8_t outputOf(const char* s, const Setup& x) { return s[0] == 'o' && s[1] >= '0' && s[1] < '0' + MAX_OUT && !s[2] && x.out[s[1] - '0'].type != OUT_NONE ? s[1] - '0' : -1; }
 
 // คืน nullptr เมื่อใช้ได้ มิฉะนั้นคืนรหัสข้อผิดพลาด และไม่ควรนำ out ไปใช้
 inline const char* parseSetup(JsonObjectConst j, Setup& out) {
@@ -71,14 +74,24 @@ inline const char* parseSetup(JsonObjectConst j, Setup& out) {
     taken |= 1ULL << pin;
     n.pin = pin; n.low = o["low"] | true;
   }
+  for (uint8_t i = 0; i < MAX_IN; i++) {           // ปุ่มหน้าตู้ ต้องตรวจหลังรู้ OUTPUT ครบแล้ว
+    k[0] = 'i'; k[1] = '0' + i; k[2] = 0;
+    JsonObjectConst o = j["in"][k];
+    In& n = s.in[i];
+    if (n.type != IN_BUTTON || o["out"].isNull()) continue;
+    n.out = outputOf(o["out"] | "", s);
+    if (n.out < 0) return "in_out";
+    n.latch = o["latch"] | false;
+    const int sec = o["sec"] | 0;
+    n.sec = sec > 0 ? clampSec(s.out[n.out].type, sec) : 0;
+  }
   for (uint8_t i = 0; i < MAX_RULES; i++) {
     k[0] = 'r'; k[1] = '0' + i; k[2] = 0;
     JsonObjectConst o = j["rules"][k];
     if (o.isNull()) continue;
     Rule& r = s.rules[i];
-    const char* to = o["out"] | "";
-    if (to[0] != 'o' || to[1] < '0' || to[1] >= '0' + MAX_OUT || to[2] || s.out[to[1] - '0'].type == OUT_NONE) return "rule_out";
-    r.out = to[1] - '0';
+    r.out = outputOf(o["out"] | "", s);
+    if (r.out < 0) return "rule_out";
     const OutType type = s.out[r.out].type;
     r.used = true; r.on = o["on"] | false; r.hold = (o["hold"] | false) && !isWater(type);
     r.sec = clampSec(type, o["sec"] | 20);

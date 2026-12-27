@@ -1,18 +1,19 @@
-import { channels, cloneSetup, entries } from "./model.js";
+import { channels, cloneSetup, entries, hasPanel } from "./model.js";
 // สถานะกลางของแอป และคำสั่งทั้งหมดที่เขียนลงฐานข้อมูล
 export const ONLINE_MS = 50000;      // ESP32 ส่งสถานะทุก 15 วินาที เงียบเกินนี้ถือว่าออฟไลน์
 export const ACK_WAIT_MS = 15000;
 export const MODES = {
   auto: { name: "อัตโนมัติ", hint: "ทำงานเองตามเงื่อนไขที่คุณตั้งไว้" },
-  manual: { name: "สั่งเอง", hint: "ทำงานเฉพาะเมื่อคุณกดปุ่ม" },
+  manual: { name: "สั่งจาก Dashboard", hint: "ทำงานเฉพาะเมื่อคุณสั่งจากหน้านี้ ปุ่มที่ตู้จะไม่ทำงาน" },
+  panel: { name: "สั่งที่หน้าตู้", hint: "ใช้ปุ่มที่ตู้เปิดและปิด จากหน้านี้สั่งหยุดได้อย่างเดียว เงื่อนไขพักไว้" },
   off: { name: "หยุดทั้งหมด", hint: "ปิดทุกอุปกรณ์ และไม่รับคำสั่ง" },
 };
 export const RESULTS = {
   started: "ESP32 เปิดให้แล้ว", stopped: "ESP32 ปิดให้แล้ว", busy: "กำลังทำงานอยู่แล้ว",
   expired: "คำสั่งหมดอายุก่อนถึงอุปกรณ์ จึงไม่ได้ทำงาน", blocked_tank: "น้ำในถังไม่พอ ESP32 จึงไม่เปิดปั๊ม",
-  blocked_off: "อุปกรณ์อยู่ในโหมดหยุดทั้งหมด", no_output: "ESP32 ไม่มี OUTPUT ช่องนี้",
+  blocked_off: "อุปกรณ์อยู่ในโหมดหยุดทั้งหมด", blocked_panel: "ตอนนี้ให้สั่งที่หน้าตู้ จึงเปิดจากหน้านี้ไม่ได้", no_output: "ESP32 ไม่มี OUTPUT ช่องนี้",
 };
-export const SRC = { manual: "สั่งเอง", rule: "ตามเซนเซอร์", time: "ตามเวลา" };
+export const SRC = { manual: "สั่งจากเว็บ", panel: "ปุ่มหน้าตู้", rule: "ตามเซนเซอร์", time: "ตามเวลา" };
 export const END = { done: "ครบเวลา", end: "ถึงค่าที่ตั้ง", stopped: "กดหยุด", tank: "น้ำในถังหมด", mode: "เปลี่ยนโหมดหรือเงื่อนไข", sensor: "อ่านเซนเซอร์ไม่ได้" };
 
 export const S = {
@@ -42,6 +43,12 @@ export const mainChannel = (d) => { const c = channels(d.setup); return c.find((
 export function tankState(d) {
   const f = entries(d.setup.in).filter(([, x]) => x.type === "float").map(([k]) => d.state?.v?.[k]).filter((v) => v != null);
   return f.length ? f.every((v) => v > 0.5) : null;
+}
+/** เหตุผลที่ยังเลือกโหมดหน้าตู้ไม่ได้: null = เลือกได้ | "button" = ยังไม่ได้ตั้งปุ่ม | "old" = เฟิร์มแวร์ก่อน 2.1 ไม่รู้จักโหมดนี้ */
+export function panelBlock(d) {
+  if (!hasPanel(d.setup)) return "button";
+  const [a, b] = String(d.state?.fw || "0").split(".").map(Number);
+  return a > 2 || (a === 2 && b >= 1) ? null : "old";
 }
 export const synced = (d) => d.state?.rev === d.control.rev;
 /** เรื่องที่เจ้าของควรรู้ เฉพาะตอนออนไลน์ */

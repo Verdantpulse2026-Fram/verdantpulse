@@ -1,4 +1,4 @@
-// ฉบับ JavaScript ของ firmware/VerdantPulse/vp_logic.h ใช้กับโหมดสาธิตและ tools/virtual-esp32.mjs
+// ฉบับ JavaScript ของ firmware/VerdantPulse/vp_logic.h ใช้กับโหมดสาธิต ซึ่งไม่มีปุ่มหน้าตู้จริงให้กด
 import { entries, isWater, maxSec } from "./model.js";
 
 export const condTrue = (c, v) => { const x = v[c.in]; return x != null && (c.op === "lt" ? x < c.v : c.op === "gt" ? x > c.v : (x > 0.5) === (c.v > 0.5)); };
@@ -55,6 +55,7 @@ export function createEngine({ onEvent = () => {}, now = Date.now } = {}) {
       if (!c.on) { if (runs[o]?.rule) suppressed[runs[o].rule] = true; stop(o, "stopped"); return "stopped"; }
       if (Math.abs(now() - c.at) > 30000) return "expired";
       if (mode === "off") return "blocked_off";
+      if (mode === "panel") return "blocked_panel";
       if (S.out[o].type === "pump" && !tankOk(S, vals)) return "blocked_tank";
       if (runs[o]) return "busy";
       start(o, "manual", null, isWater(S.out[o].type) ? clamp(S.out[o].type, c.sec) : c.sec);

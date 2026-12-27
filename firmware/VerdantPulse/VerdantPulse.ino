@@ -25,7 +25,7 @@
 #include "vp_setup.h"
 #include "google_roots.h"
 
-static const char* FW = "2.0.0";
+static const char* FW = "2.1.0";
 static const int PIN_LED = 2;
 static const uint32_t POLL_MS = 3000, STATE_MS = 15000, TOKEN_MS = 50UL * 60000;
 static const uint32_t SLOT_SEC = 600, SLOT_COUNT = 1008;   // ทุก 10 นาที เก็บวน 7 วัน
@@ -36,11 +36,12 @@ struct Command { char id[41]; int8_t out; bool on, usb; uint32_t sec; int64_t at
 struct Ack { char id[41]; char result[20]; int8_t out; bool usb; };
 struct Event { int64_t t; int8_t out, rule; uint8_t src; char end[10]; uint32_t sec; float before, after; };
 struct Run { bool on = false; Src src = SRC_NONE; int8_t rule = -1; uint32_t startMs = 0, limitMs = 0, offMs = 0; float before = NAN; bool ran = false; };
+struct Press { uint8_t in; bool down; };
 struct Identity { String ssid, pass, id, email, key, api, db; };
 
 Preferences prefs;
 SemaphoreHandle_t lock;
-QueueHandle_t cmdQ, ackQ, eventQ;
+QueueHandle_t cmdQ, ackQ, eventQ, pressQ;
 void netTask(void*);
 
 // ใช้ร่วมกันสองคอร์ อ่านเขียนภายใต้ lock เท่านั้น
@@ -65,6 +66,10 @@ DallasTemperature* dallas[MAX_IN] = {};
 uint32_t goodAt[MAX_CH] = {};
 bool suppressed[MAX_RULES] = {};
 int64_t fired[MAX_RULES] = {};
+
+// ใช้เฉพาะตัวจับเวลาของปุ่มหน้าตู้ ตั้งค่าครั้งเดียวก่อนเริ่มจับเวลา
+Debounce keys[MAX_IN];
+uint8_t keyPin[MAX_IN]; bool keyLow[MAX_IN], keyUsed[MAX_IN] = {};
 
 String saved(const char* k) { return prefs.isKey(k) ? prefs.getString(k) : String(); }
 
@@ -125,10 +130,22 @@ void runCommand(const Command& c) {               // เรียกขณะถ
   }
   if (!c.usb && !commandFresh(epochMs(), c.at)) return sendAck(c, "expired");
   if (mode == MODE_OFF && !c.usb) return sendAck(c, "blocked_off");
+  if (mode == MODE_PANEL && !c.usb) return sendAck(c, "blocked_panel");   // สั่งปิดจากเว็บยังทำได้เสมอ (อยู่ด้านบน)
   if (type == OUT_PUMP && !tankOk(setupCfg, values)) return sendAck(c, "blocked_tank");
   if (r.on) return sendAck(c, "busy");
   outStart(c.out, SRC_MANUAL, -1, isWater(type) ? clampSec(type, c.sec) : c.sec);
   sendAck(c, "started");
+}
+
+// ปุ่มหน้าตู้ อ่านทุก 10 มิลลิวินาทีแยกจาก loop() แตะเร็ว ๆ จึงไม่หลุดแม้กำลังอ่านเซนเซอร์ตัวอื่นอยู่
+void scanKeys(void*) {
+  for (uint8_t i = 0; i < MAX_IN; i++) if (keyUsed[i] && keys[i].feed((digitalRead(keyPin[i]) == LOW) == keyLow[i])) { const Press p{i, keys[i].state}; xQueueSend(pressQ, &p, 0); }
+}
+void runPress(const Press& p) {                   // เรียกขณะถือ lock นอกโหมดหน้าตู้ panelAction ทิ้งการกดไปเลย ไม่เก็บไว้ทำทีหลัง
+  const In& b = setupCfg.in[p.in];
+  const int act = b.out < 0 ? 0 : panelAction(b, mode, p.down, runs[b.out].on);
+  if (act < 0) outStop(b.out, "stopped");
+  if (act > 0 && (setupCfg.out[b.out].type != OUT_PUMP || tankOk(setupCfg, values))) outStart(b.out, SRC_PANEL, -1, b.sec);
 }
 
 int readAnalog(int pin) {
@@ -148,6 +165,7 @@ void beginHardware() {
       pinMode(n.pin, pinInputOnly(n.pin) ? INPUT : n.low ? INPUT_PULLUP : INPUT_PULLDOWN);
       delay(2);
       values.v[i * 2] = (digitalRead(n.pin) == LOW) == n.low ? 1 : 0;
+      if (n.type == IN_BUTTON) { keyPin[i] = n.pin; keyLow[i] = n.low; keys[i].state = values.v[i * 2] > 0.5f; keyUsed[i] = true; }   // ค้างอยู่ตอนบูต = ยังไม่นับว่ากด
     } else if (isDht(n.type)) { dhts[i] = new DHT(n.pin, n.type == IN_DHT11 ? DHT11 : DHT22); dhts[i]->begin(); }
     else if (n.type == IN_DS18B20) {
       wires[i] = new OneWire(n.pin); dallas[i] = new DallasTemperature(wires[i]);
@@ -225,7 +243,7 @@ const char* acceptSetup(JsonObject j, uint32_t rev) {
   bool sameWiring = true;
   for (uint8_t i = 0; i < MAX_IN; i++) sameWiring &= n.in[i].type == setupCfg.in[i].type && n.in[i].pin == setupCfg.in[i].pin && n.in[i].low == setupCfg.in[i].low;
   for (uint8_t o = 0; o < MAX_OUT; o++) sameWiring &= n.out[o].type == setupCfg.out[o].type && n.out[o].pin == setupCfg.out[o].pin && n.out[o].low == setupCfg.out[o].low;
-  for (uint8_t o = 0; o < MAX_OUT; o++) if (setupCfg.out[o].type != OUT_NONE && runs[o].on && (!sameWiring || runs[o].src != SRC_MANUAL)) outStop(o, "mode");
+  for (uint8_t o = 0; o < MAX_OUT; o++) if (setupCfg.out[o].type != OUT_NONE && runs[o].on && (!sameWiring || !isUser(runs[o].src))) outStop(o, "mode");
   setupRev = rev; setupError = nullptr; stateDirty = true;
   if (sameWiring) { setupCfg = n; memset(suppressed, 0, sizeof(suppressed)); memset(fired, 0, sizeof(fired)); }
   else restartAt = millis() + 1500;               // เปลี่ยนขา: ปิดทุกอย่างแล้วเริ่มใหม่ให้สะอาด
@@ -309,11 +327,11 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   analogReadResolution(12);
   lock = xSemaphoreCreateMutex();
-  cmdQ = xQueueCreate(8, sizeof(Command)); ackQ = xQueueCreate(12, sizeof(Ack)); eventQ = xQueueCreate(16, sizeof(Event));
+  cmdQ = xQueueCreate(8, sizeof(Command)); ackQ = xQueueCreate(12, sizeof(Ack)); eventQ = xQueueCreate(16, sizeof(Event)); pressQ = xQueueCreate(16, sizeof(Press));
   prefs.begin("verdant2", false);
   me.ssid = saved("ssid"); me.pass = saved("pass"); me.id = saved("id"); me.email = saved("email"); me.key = saved("key"); me.api = saved("api"); me.db = saved("db");
   const uint8_t m = prefs.getUChar("mode", MODE_MANUAL);
-  mode = m <= MODE_OFF ? (Mode)m : MODE_MANUAL;
+  mode = m <= MODE_PANEL ? (Mode)m : MODE_MANUAL;
   setupRev = prefs.getUInt("rev", 0);
   const size_t len = prefs.isKey("setup") ? prefs.getBytesLength("setup") : 0;
   if (len > 0 && len <= SETUP_MAX) {
@@ -323,6 +341,9 @@ void setup() {
     setupError = deserializeJson(d, text) ? "json" : parseSetup(d.as<JsonObjectConst>(), setupCfg);   // ผิดพลาด = ไม่ขับขาใดเลย
   }
   beginHardware();
+  esp_timer_create_args_t ka = {}; ka.callback = scanKeys; ka.name = "keys";
+  esp_timer_handle_t kt;
+  if (esp_timer_create(&ka, &kt) == ESP_OK) esp_timer_start_periodic(kt, 10000);
   if (prefs.isKey("runs") && prefs.getBytesLength("runs") == sizeof(lastRunMs)) prefs.getBytes("runs", lastRunMs, sizeof(lastRunMs));
   if (prefs.isKey("fired") && prefs.getBytesLength("fired") == sizeof(fired)) prefs.getBytes("fired", fired, sizeof(fired));
   for (uint8_t o = 0; o < MAX_OUT; o++) if (isWater(setupCfg.out[o].type)) lastWaterMs = std::max(lastWaterMs, lastRunMs[o]);
@@ -341,6 +362,8 @@ void loop() {
     values = next;
     Command c;
     while (xQueueReceive(cmdQ, &c, 0) == pdTRUE) runCommand(c);
+    Press p;
+    while (xQueueReceive(pressQ, &p, 0) == pdTRUE) if (!restartAt) runPress(p);
     if (!restartAt) decide(millis());             // ห้ามใช้ ms: คำสั่งที่เพิ่งเริ่มจะมีเวลาเริ่มใหม่กว่า ผลลบวนเป็นค่ามหาศาล ปั๊มจะดับทันที
   }
   if (restartAt && (int32_t)(ms - restartAt) >= 0) {

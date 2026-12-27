@@ -82,7 +82,7 @@ textarea{resize:vertical}
 .foreign{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;border-radius:12px;background:var(--forest2);margin-bottom:14px}.foreign a{color:var(--lime)}
 .panel{background:var(--card);color:var(--ink);border-radius:22px;padding:clamp(18px,2vw,28px);margin-block:26px;display:grid;gap:13px}
 .panel h2{font-size:19px}.panel h2:not(:first-child){margin-top:9px}
-.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.mode.dim{opacity:.6}
 .mode{display:grid;justify-items:center;gap:6px;padding:14px 4px 12px;border-radius:14px;border:1.5px solid var(--line);background:transparent;line-height:1.3}
 .mode b{font-weight:600;font-size:15px}.mode:hover{background:var(--soft)}
 .mode[aria-checked=true]{background:var(--sel)}
@@ -137,6 +137,8 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,cu
 .ioicon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:light-dark(#dcecfa,#17384f);color:light-dark(#14598f,#9bd0f7)}[data-dir=out] .ioicon{background:light-dark(#ffe9b8,#46370f);color:light-dark(#6b4a00,#ffd77f)}
 .ioname input{font-weight:600}.ioname small,.iopin,.iolow{color:var(--mut);font-size:14px}
 .iolow{grid-column:2/4;display:flex;align-items:center;gap:8px;white-space:nowrap}.iolow select{width:auto;min-height:40px;padding-block:5px;color:var(--ink)}
+.iobtn{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;color:var(--mut);font-size:14px}.iobtn label{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.iobtn select{width:auto;max-width:100%;min-height:40px;padding-block:5px;color:var(--ink)}
+.iorow>.dangert{grid-column:4;grid-row:1}
 .iopin{display:flex;align-items:center;gap:6px;white-space:nowrap}.iopin select{color:var(--ink)}
 .addio{margin-top:12px}.addio .chip{display:inline-flex;align-items:center;gap:7px}.addio .chip:hover:not(:disabled){background:var(--soft)}
 .wirebox{position:sticky;top:20px;background:var(--soft);border-radius:20px;padding:20px}.wirebox h2{margin-bottom:12px}

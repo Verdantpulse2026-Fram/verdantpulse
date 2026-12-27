@@ -4,10 +4,10 @@
 #include <stdint.h>
 #include <math.h>
 
-enum Mode : uint8_t { MODE_MANUAL, MODE_AUTO, MODE_OFF };
+enum Mode : uint8_t { MODE_MANUAL, MODE_AUTO, MODE_OFF, MODE_PANEL };   // บันทึกเป็นตัวเลขในบอร์ด เพิ่มได้เฉพาะต่อท้าย
 enum InType : uint8_t { IN_NONE, IN_SOIL, IN_LDR, IN_ANALOG, IN_DHT11, IN_DHT22, IN_DS18B20, IN_FLOAT, IN_PIR, IN_BUTTON };
 enum OutType : uint8_t { OUT_NONE, OUT_PUMP, OUT_VALVE, OUT_LIGHT, OUT_FAN, OUT_MIST, OUT_OTHER };
-enum Src : uint8_t { SRC_NONE, SRC_MANUAL, SRC_RULE, SRC_TIME };
+enum Src : uint8_t { SRC_NONE, SRC_MANUAL, SRC_RULE, SRC_TIME, SRC_PANEL };
 enum Op : uint8_t { OP_LT, OP_GT, OP_IS };
 
 static const uint8_t MAX_IN = 6, MAX_OUT = 6, MAX_RULES = 10, MAX_CH = MAX_IN * 2;   // ช่องคู่ = ค่าหลัก ช่องคี่ = ความชื้นของ DHT
@@ -15,7 +15,8 @@ static const uint16_t WATER_MAX_SEC = 300;      // เพดานเวลา�
 static const uint32_t OTHER_MAX_SEC = 43200;    // อุปกรณ์อื่นตั้งเวลาได้ไม่เกิน 12 ชั่วโมงต่อครั้ง
 static const uint32_t COMMAND_TTL_MS = 30000;   // คำสั่งเก่ากว่านี้ถือว่าหมดอายุ
 
-struct In { InType type = IN_NONE; uint8_t pin = 0; int16_t a = 0, b = 4095; bool low = true; };
+// out, sec, latch ใช้กับปุ่มหน้าตู้: สั่ง OUTPUT ไหน นานสุดกี่วินาที (0 = จนกว่าจะกดปิด) และเป็นสวิตช์ค้างหรือปุ่มกดเด้ง
+struct In { InType type = IN_NONE; uint8_t pin = 0; int16_t a = 0, b = 4095; bool low = true; int8_t out = -1; uint16_t sec = 0; bool latch = false; };
 struct Out { OutType type = OUT_NONE; uint8_t pin = 0; bool low = true; };
 struct Cond { int8_t ch = -1; Op op = OP_LT; float v = 0; };
 struct Rule {
@@ -33,6 +34,7 @@ struct Values { float v[MAX_CH]; Values() { for (float& x : v) x = NAN; } };   /
 inline bool isWater(OutType t) { return t == OUT_PUMP || t == OUT_VALVE; }
 inline bool isAnalog(InType t) { return t == IN_SOIL || t == IN_LDR || t == IN_ANALOG; }
 inline bool isDht(InType t) { return t == IN_DHT11 || t == IN_DHT22; }
+inline bool isUser(Src s) { return s == SRC_MANUAL || s == SRC_PANEL; }   // คนสั่ง ไม่ใช่เงื่อนไข
 inline bool isDigital(InType t) { return t == IN_FLOAT || t == IN_PIR || t == IN_BUTTON; }
 
 inline uint32_t clampSec(OutType type, long s) {
@@ -85,8 +87,8 @@ inline bool reachedEnd(const Rule& r, float v) { return r.c[0].op == OP_LT ? v >
 inline const char* stopReason(OutType type, Mode mode, Src src, const Rule* r, const Values& x, bool tank, uint32_t ranMs, uint32_t limitMs) {
   if (type == OUT_PUMP && !tank) return "tank";
   if (mode == MODE_OFF) return "mode";
-  if (src != SRC_MANUAL && mode != MODE_AUTO) return "mode";
-  if (src != SRC_MANUAL && (!r || !r->used || !r->on)) return "mode";
+  if (!isUser(src) && mode != MODE_AUTO) return "mode";
+  if (!isUser(src) && (!r || !r->used || !r->on)) return "mode";
   if (src == SRC_RULE) {
     const Cond& c = r->c[0];
     const float v = c.ch >= 0 ? x.v[c.ch] : NAN;
@@ -99,6 +101,18 @@ inline const char* stopReason(OutType type, Mode mode, Src src, const Rule* r, c
   if (isWater(type) && ranMs >= (uint32_t)WATER_MAX_SEC * 1000) return "done";
   return nullptr;
 }
+
+// ปุ่มหน้าตู้เปลี่ยนสถานะ (down = กดลง หรือสับสวิตช์ไปทางเปิด): 1 = เปิด, -1 = ปิด, 0 = ไม่ทำอะไร
+inline int panelAction(const In& b, Mode mode, bool down, bool running) {
+  if (b.type != IN_BUTTON || b.out < 0 || mode != MODE_PANEL) return 0;
+  if (b.latch) return down == running ? 0 : down ? 1 : -1;
+  return !down ? 0 : running ? -1 : 1;
+}
+// กรองหน้าสัมผัสเด้ง: ต้องอ่านได้ค่าใหม่ติดกัน 4 ครั้ง (40 มิลลิวินาที) คืน true เมื่อสถานะเปลี่ยนจริง
+struct Debounce {
+  bool state = false; uint8_t n = 0;
+  bool feed(bool x) { if (x == state) { n = 0; return false; } if (++n < 4) return false; state = x; n = 0; return true; }
+};
 
 // ── ขาของ ESP32 รุ่นมาตรฐาน (WROOM-32) ──
 // ไม่ให้ใช้: 0 2 5 12 15 (กำหนดโหมดบูต) 1 3 (USB) 6-11 (แฟลช)

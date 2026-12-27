@@ -61,6 +61,17 @@ int main() {
   CHECK(isnan(analogPercent(IN_SOIL, 0, 3000, 1300))); CHECK(isnan(analogPercent(IN_SOIL, 4095, 3000, 1300))); CHECK(analogPercent(IN_ANALOG, 0, 0, 4095) == 0);
   CHECK(commandFresh(1000000, 995000)); CHECK(!commandFresh(1000000, 960000)); CHECK(clampSec(OUT_PUMP, 0) == 1); CHECK(clampSec(OUT_FAN, 999999) == 43200);
 
+  // ปุ่มหน้าตู้
+  In btn; btn.type = IN_BUTTON; btn.out = 0;
+  CHECK(panelAction(btn, MODE_PANEL, true, false) == 1); CHECK(panelAction(btn, MODE_PANEL, false, true) == 0); CHECK(panelAction(btn, MODE_PANEL, true, true) == -1);   // กดเปิด ปล่อยไม่มีผล กดอีกครั้งปิด
+  for (Mode m : {MODE_MANUAL, MODE_AUTO, MODE_OFF}) CHECK(panelAction(btn, m, true, false) == 0);
+  btn.latch = true; CHECK(panelAction(btn, MODE_PANEL, true, false) == 1); CHECK(panelAction(btn, MODE_PANEL, false, true) == -1); CHECK(panelAction(btn, MODE_PANEL, true, true) == 0); CHECK(panelAction(btn, MODE_PANEL, false, false) == 0);
+  btn.out = -1; CHECK(panelAction(btn, MODE_PANEL, true, false) == 0);
+  Debounce db; int hits = 0; for (int c : "1011010111111111") if (c && db.feed(c == '1')) hits++; CHECK(hits == 1 && db.state); for (int i = 0; i < 3; i++) hits += db.feed(false); CHECK(hits == 1); CHECK(!db.feed(true) && db.state);
+  CHECK(!stopReason(OUT_PUMP, MODE_PANEL, SRC_PANEL, nullptr, x, true, 1000, 20000)); CHECK(is(stopReason(OUT_PUMP, MODE_PANEL, SRC_PANEL, nullptr, x, true, 300000, 0), "done")); CHECK(is(stopReason(OUT_PUMP, MODE_PANEL, SRC_PANEL, nullptr, x, false, 1, 0), "tank"));
+  CHECK(is(stopReason(OUT_FAN, MODE_PANEL, SRC_RULE, &fan, x, true, 1, 0), "mode")); CHECK(is(stopReason(OUT_FAN, MODE_OFF, SRC_PANEL, nullptr, x, true, 1, 0), "mode")); CHECK(!stopReason(OUT_LIGHT, MODE_MANUAL, SRC_PANEL, nullptr, x, true, 999999999, 0));
+  CHECK(modeOf("panel") == MODE_PANEL && is(modeName(MODE_PANEL), "panel") && MODE_OFF == 2 && MODE_PANEL == 3);
+
   // ค่าที่ต้องปฏิเสธก่อนบันทึก
   ERR(R"({"in":{"i0":{"type":"soil","pin":6}}})", "in_pin"); ERR(R"({"in":{"i0":{"type":"soil","pin":26}}})", "in_pin"); ERR(R"({"in":{"i0":{"type":"dht22","pin":34}}})", "in_pin");
   ERR(R"({"in":{"i0":{"type":"laser","pin":4}}})", "in_type"); ERR(R"({"in":{"i0":{"type":"soil","pin":34,"a":5,"b":5}}})", "in_cal");
@@ -72,6 +83,8 @@ int main() {
   ERR(R"({"in":{"i0":{"type":"soil","pin":34}},"out":{"o0":{"type":"pump","pin":26}},"rules":{"r0":{"on":true,"out":"o0","c0":{"in":"i0","op":"lt","v":30},"end":30}}})", "rule_end");
   ERR(R"({"in":{"i0":{"type":"soil","pin":34}},"out":{"o0":{"type":"fan","pin":26}},"rules":{"r0":{"on":true,"out":"o0","hold":true,"c0":{"in":"i0","op":"lt","v":30}}}})", "rule_end");
   ERR(R"({"out":{"o0":{"type":"pump","pin":26}},"rules":{"r0":{"on":true,"out":"o0","t":1440,"days":1}}})", "rule_time");
+  ERR(R"({"in":{"i0":{"type":"button","pin":33,"out":"o1"}},"out":{"o0":{"type":"pump","pin":26}}})", "in_out");
+  ERR(R"({"in":{"i0":{"type":"button","pin":33,"out":"o0","sec":60,"latch":true}},"out":{"o0":{"type":"pump","pin":26}}})", nullptr);
   ERR("{}", nullptr);
   printf("%d checks, %d failed\n", all, bad);
   return bad != 0;

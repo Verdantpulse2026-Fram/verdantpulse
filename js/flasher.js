@@ -16,7 +16,7 @@ export const USB_ERRORS = {
   lost: "สาย USB หลุด เสียบใหม่แล้วลองอีกครั้ง",
 };
 export const SETUP_ERRORS = {
-  in_pin: "ขา INPUT ไม่ถูกต้อง", out_pin: "ขา OUTPUT ไม่ถูกต้อง", pin_twice: "มีขาที่ใช้ซ้ำกัน", rule_end: "ค่าที่ให้หยุดในเงื่อนไขไม่ถูกต้อง", too_big: "การตั้งค่ายาวเกินไป ลดจำนวนเงื่อนไข", storage: "ESP32 บันทึกไม่ได้ ลองอัปโหลดใหม่",
+  in_pin: "ขา INPUT ไม่ถูกต้อง", out_pin: "ขา OUTPUT ไม่ถูกต้อง", in_out: "ปุ่มหน้าตู้สั่ง OUTPUT ที่ไม่มีอยู่", pin_twice: "มีขาที่ใช้ซ้ำกัน", rule_end: "ค่าที่ให้หยุดในเงื่อนไขไม่ถูกต้อง", too_big: "การตั้งค่ายาวเกินไป ลดจำนวนเงื่อนไข", storage: "ESP32 บันทึกไม่ได้ ลองอัปโหลดใหม่",
 };
 
 export async function choosePort() {

@@ -13,6 +13,15 @@ const num = (label, value, onchange, unit, attrs = {}) => h("span", { class: "nu
 export function ioEditor(draft, changed) {
   const el = h("div", { class: "io" });
   const act = (f) => () => { f(); draw(); changed(); };
+  /** ปุ่มหน้าตู้: สั่งอะไร กดแบบไหน และถ้าเป็นน้ำเปิดนานสุดเท่าไร */
+  function buttonRow(x) {
+    const outs = M.entries(draft.out), out = draft.out[x.out];
+    return h("div", { class: "iobtn" },
+      h("label", {}, "ปุ่มนี้สั่ง ", sel(`${x.name} สั่งอะไร`, [...outs.map(([k, o]) => [k, o.name]), ["", outs.length ? "ใช้เป็นเงื่อนไขอย่างเดียว" : "เพิ่ม OUTPUT ก่อน"]], out ? x.out : "", (v) => act(() => M.setButton(draft, x, v))())),
+      out ? h("label", {}, "ชนิด ", sel(`ชนิดของ ${x.name}`, [["", "ปุ่มกด: กดเปิด กดอีกครั้งปิด"], ["1", "สวิตช์ค้าง: สับเปิด สับปิด"]], x.latch ? "1" : "", (v) => { if (v) x.latch = true; else delete x.latch; changed(); })) : null,
+      out && M.isWater(out.type) ? h("label", {}, "หยุดเองใน ", num(`${x.name} เปิดนานสุด`, x.sec, (v) => act(() => { x.sec = v; M.setButton(draft, x, x.out); })(), "วินาที", { min: 1, max: 300 })) : null,
+      out ? h("small", {}, "ใช้ได้เมื่อเลือก “สั่งที่หน้าตู้” ในแดชบอร์ด") : null);
+  }
   function group(dir, title, types, max) {
     const list = M.entries(draft[dir]), used = M.usedPins(draft), full = list.length >= max;
     return h("section", { class: "iogroup", "aria-label": title },
@@ -24,6 +33,7 @@ export function ioEditor(draft, changed) {
           h("label", { class: "iopin" }, "ขา ", sel(`ขาของ ${x.name}`, M.pinsFor(dir, x.type).filter((p) => p === x.pin || !used.has(p)).map((p) => [p, M.pinName(p)]), x.pin, (v) => { x.pin = +v; draw(); changed(); })),
           dir === "out" ? h("label", { class: "iolow" }, "รีเลย์ทำงานเมื่อ ", sel(`สัญญาณของ ${x.name}`, [["1", "LOW (ทั่วไป)"], ["0", "HIGH"]], x.low ? "1" : "0", (v) => { x.low = v === "1"; changed(); }))
             : x.type === "float" || x.type === "button" ? h("label", { class: "iolow" }, x.type === "float" ? "มีน้ำเมื่อ " : "เปิดเมื่อ ", sel(`สัญญาณของ ${x.name}`, [["1", "ต่อถึง GND"], ["0", "มีไฟ 3.3V"]], x.low ? "1" : "0", (v) => { x.low = v === "1"; changed(); })) : null,
+          x.type === "button" ? buttonRow(x) : null,
           h("button", { type: "button", class: "ghost small dangert", "aria-label": `ลบ ${x.name}`, onclick: act(() => { const n = M.removeIo(draft, dir, id); if (n) toast(`ลบ ${x.name} และเงื่อนไขที่ใช้อีก ${n} ข้อ`); }) }, "ลบ"));
       }),
       list.length ? null : h("p", { class: "muted" }, dir === "in" ? "ยังไม่มี INPUT เลือกเซนเซอร์ที่คุณมี" : "ยังไม่มี OUTPUT เลือกสิ่งที่ต้องการสั่งงาน"),
