@@ -8,6 +8,25 @@ const sel = (label, options, value, onchange, cls) => {
   return s;
 };
 const num = (label, value, onchange, unit, attrs = {}) => h("span", { class: "num" }, h("input", { type: "number", "aria-label": label, value: value ?? "", inputmode: "decimal", ...attrs, onchange: (e) => onchange(e.target.value === "" ? NaN : +e.target.value) }), unit);
+const UNITS = [[1, "วินาที"], [60, "นาที"], [3600, "ชั่วโมง"]], unitOf = new WeakMap();   // จำหน่วยที่ผู้ใช้เลือกไว้ระหว่างแก้
+/** ช่องเวลาพร้อมหน่วย เก็บลง x.sec เป็นวินาทีเสมอ และไม่เกิน max */
+const timeField = (label, x, max, done) => {
+  const chosen = unitOf.get(x), unit = chosen <= max ? chosen : [3600, 60, 1].find((u) => u <= max && x.sec % u === 0), n = +(x.sec / unit).toFixed(2);
+  const limit = `ตั้งได้ไม่เกิน ${M.duration(max)}ต่อครั้ง`;
+  return h("span", { class: "num" },
+    num(label, n, (v) => {
+      unitOf.set(x, unit);
+      if (v * unit > max) toast(limit, true);
+      if (v > 0) x.sec = Math.max(1, Math.min(max, Math.round(v * unit)));
+      done();
+    }, null, { min: 0, step: "any" }),
+    sel(`หน่วยของ${label}`, UNITS.filter(([u]) => u <= max), unit, (u) => {
+      const over = n * u > max;                  // เช่น 20 วินาที → นาที เกินเพดาน ให้เริ่มที่ 1 แทนการเปิดนานสุด
+      if (over) toast(`${limit} เริ่มให้ที่ 1`, true);
+      x.sec = Math.max(1, Math.round((over ? 1 : n) * u)); unitOf.set(x, +u);
+      done();
+    }));
+};
 
 /** รายการขาที่ต่อ ใช้กับ draft โดยตรง แล้วเรียก changed() */
 export function ioEditor(draft, changed) {
@@ -19,7 +38,7 @@ export function ioEditor(draft, changed) {
     return h("div", { class: "iobtn" },
       h("label", {}, "ปุ่มนี้สั่ง ", sel(`${x.name} สั่งอะไร`, [...outs.map(([k, o]) => [k, o.name]), ["", outs.length ? "ใช้เป็นเงื่อนไขอย่างเดียว" : "เพิ่ม OUTPUT ก่อน"]], out ? x.out : "", (v) => act(() => M.setButton(draft, x, v))())),
       out ? h("label", {}, "ชนิด ", sel(`ชนิดของ ${x.name}`, [["", "ปุ่มกด: กดเปิด กดอีกครั้งปิด"], ["1", "สวิตช์ค้าง: สับเปิด สับปิด"]], x.latch ? "1" : "", (v) => { if (v) x.latch = true; else delete x.latch; changed(); })) : null,
-      out && M.isWater(out.type) ? h("label", {}, "หยุดเองใน ", num(`${x.name} เปิดนานสุด`, x.sec, (v) => act(() => { x.sec = v; M.setButton(draft, x, x.out); })(), "วินาที", { min: 1, max: 300 })) : null,
+      out && M.isWater(out.type) ? h("label", {}, "หยุดเองใน ", timeField(`${x.name} เปิดนานสุด`, x, M.maxSec(out.type), act(() => M.setButton(draft, x, x.out)))) : null,
       out ? h("small", {}, "ใช้ได้เมื่อเลือก “สั่งที่หน้าตู้” ในแดชบอร์ด") : null);
   }
   function group(dir, title, types, max) {
@@ -44,7 +63,6 @@ export function ioEditor(draft, changed) {
   return { el, draw };
 }
 
-const UNITS = [["1", "วินาที"], ["60", "นาที"], ["3600", "ชั่วโมง"]];
 /** ตัวแก้เงื่อนไข แสดงเป็นประโยค กดแก้ไขเพื่อเปิดแบบฟอร์มของข้อนั้น */
 export function rulesEditor(draft, changed) {
   const el = h("div", { class: "rules" });
@@ -61,9 +79,7 @@ export function rulesEditor(draft, changed) {
       key === "c1" || r.t != null ? h("button", { type: "button", class: "ghost small", onclick: () => { if (key === "c0" && r.c1) { r.c0 = r.c1; delete r.c1; } else delete r[key]; redo(); } }, "เอาออก") : null);
   }
   function form(r) {
-    const type = draft.out[r.out]?.type, water = M.isWater(type), chs = M.channels(draft), unit = (r.sec % 3600 === 0 ? 3600 : r.sec % 60 === 0 ? 60 : 1), c0 = chs.find((x) => x.id === r.c0?.in);
-    const secs = () => h("span", { class: "num" }, num("ระยะเวลา", +(r.sec / unit).toFixed(2), (v) => { r.sec = v * unit; M.tidyRule(draft, r); redo(); }, null, { min: 1, step: "any" }),
-      water ? "วินาที" : sel("หน่วยเวลา", UNITS, unit, (v) => { r.sec = Math.round(r.sec / unit) * +v; M.tidyRule(draft, r); redo(); }));
+    const type = draft.out[r.out]?.type, water = M.isWater(type), chs = M.channels(draft), c0 = chs.find((x) => x.id === r.c0?.in);
     const canEnd = r.t == null && r.c0 && r.c0.op !== "is";
     return h("div", { class: "ruleform" },
       r.t != null ? h("div", { class: "line" }, h("b", {}, "เวลา"), h("input", { type: "time", "aria-label": "เวลา", value: M.hm(r.t), onchange: (e) => { const [a, b] = e.target.value.split(":").map(Number); if (!Number.isNaN(a + b)) r.t = a * 60 + b; redo(); } }),
@@ -72,7 +88,7 @@ export function rulesEditor(draft, changed) {
       chs.length && !(r.c0 && r.c1) ? h("button", { type: "button", class: "linkbtn", onclick: () => { const k = r.c0 ? "c1" : "c0"; M.setCond(r, k, chs.find((x) => x.id !== r.c0?.in) || chs[0]); redo(); } }, r.t != null && !r.c0 ? "+ ทำเฉพาะเมื่อเซนเซอร์…" : "+ และอีกเงื่อนไข") : null,
       h("div", { class: "line" }, h("b", {}, "ให้เปิด"), sel("อุปกรณ์ที่สั่งงาน", M.entries(draft.out).map(([k, o]) => [k, o.name]), r.out, (v) => { r.out = v; M.tidyRule(draft, r); redo(); }),
         r.t == null && !water ? sel("เปิดแบบไหน", [["1", "ค้างไว้ตลอดเงื่อนไข"], ["", "ตามเวลาที่กำหนด"]], r.hold ? "1" : "", (v) => { if (v) { r.hold = true; if (canEnd && r.end == null) r.end = r.c0.op === "lt" ? r.c0.v + 5 : r.c0.v - 2; } else delete r.hold; redo(); }) : null,
-        r.hold ? null : ["นาน", secs()]),
+        r.hold ? null : ["นาน", timeField("ระยะเวลา", r, M.maxSec(type), () => { M.tidyRule(draft, r); redo(); })]),
       canEnd ? h("div", { class: "line" }, h("b", {}, r.hold ? "ปิดเมื่อ" : "หยุดก่อนเมื่อ"), `${c0?.name || ""}ถึง`, num("ค่าที่ให้หยุด", r.end, (v) => { if (Number.isNaN(v) && !r.hold) delete r.end; else r.end = v; redo(); }, c0?.unit, { step: "any", min: -55, max: 125 }), r.hold ? null : h("small", { class: "muted" }, "เว้นว่างได้")) : null,
       r.t == null && !r.hold ? h("div", { class: "line" }, h("b", {}, "แล้วพัก"), num("เวลาพัก", r.gap, (v) => { r.gap = v; M.tidyRule(draft, r); redo(); }, "นาที", { min: 1, max: 1440 }), h("small", { class: "muted" }, "ก่อนทำซ้ำ ให้น้ำมีเวลาซึม")) : null);
   }
