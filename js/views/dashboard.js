@@ -1,11 +1,12 @@
 import { h, keep, text, icon, run, fmt } from "../ui.js";
-import { S, MODES, SRC, device, isOnline, now, select, sendCommand, setMode, commandStatus, mainChannel, tankState, troubles, synced, panelBlock } from "../store.js";
+import { S, MODES, SRC, device, isOnline, now, select, sendCommands, setMode, commandStatus, mainChannel, tankState, troubles, synced, panelBlock } from "../store.js";
 import * as M from "../model.js";
 import { createScene } from "../scene.js";
 import { chartSet, toRows } from "../charts.js";
 import { emptyGarden } from "./devices.js";
 
 const MODE_ICON = { auto: "leaf", manual: "monitor", panel: "hand", off: "stop" };
+const VALVE_EXTRA = 3;                 // วินาทีที่วาล์วเปิดต่อหลังปั๊มหยุด
 const DAY = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 
 /** เวลาถัดไปของเงื่อนไขแบบตั้งเวลา */
@@ -24,7 +25,7 @@ const nextLabel = (t, n) => {
   const diff = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date(n).setHours(0, 0, 0, 0)) / 864e5);
   return `${diff === 0 ? "วันนี้" : diff === 1 ? "พรุ่งนี้" : DAY[new Date(t).getDay()]} ${fmt.time(t)}`;
 };
-const left = (s) => (s >= 60 ? M.duration(Math.ceil(s / 60) * 60) : `${s} วินาที`);
+const left = (s) => (s > 180 ? M.duration(Math.ceil(s / 60) * 60) : `${s} วินาที`);
 
 export function dashboard() {
   const scene = createScene();
@@ -57,60 +58,70 @@ export function dashboard() {
     h("section", { class: "wrap band" }, h("div", { class: "sec-head" }, h("h2", {}, "24 ชั่วโมงที่ผ่านมา"), h("a", { href: "#/history" }, "ดูย้อนหลัง 7 วัน")), chartBox));
   const el = h("div");
 
-  let hist = null, off = null, watched = null, drawn = "", charts = null, chartKey = "", rows = [];
+  let hist = null, off = null, watched = null, drawn = "", charts = null, chartKey = "", rows = [], go = null, picked = new Set();
   function watchHist(id) {
     if (watched === id) return;
     off?.(); watched = id; hist = null; drawn = "";
     off = id ? S.be.watch(`history/${id}`, (v) => { hist = v || {}; drawn = ""; update(); }, () => {}) : null;
   }
 
-  /** ปุ่มของ OUTPUT ทั้งหมด: ปั๊มหรือวาล์วตัวแรกได้ปุ่มใหญ่ ที่เหลือเป็นแถว */
+  /** แผง OUTPUT: ติ๊กว่าจะเปิดอะไรบ้าง เลือกเวลา แล้วกดปุ่มใหญ่ครั้งเดียว อุปกรณ์ที่ไม่ใช่น้ำมีสวิตช์เปิดค้างแยกให้ */
   function buildOutputs(d) {
-    rows = [];
-    const outs = M.entries(d.setup.out), big = outs.find(([, x]) => M.isWater(x.type));
-    const send = (id, x) => (e) => {
-      const st = device()?.state?.o?.[id], on = !!st?.on;
-      run(e.currentTarget, () => sendCommand(S.current, id, !on, !on && M.isWater(x.type) ? sec : 0)).then(update);
-    };
+    const outs = M.entries(d.setup.out), water = outs.filter(([, x]) => M.isWater(x.type));
+    rows = []; go = null;
     if (!outs.length) return h("p", { class: "muted" }, "อุปกรณ์นี้ยังไม่มี OUTPUT ", h("a", { href: `#/setup/${S.current}` }, "เพิ่มอุปกรณ์ที่ต้องการสั่งงาน"));
-    const kids = [];
-    if (outs.some(([, x]) => M.isWater(x.type))) {
-      const chips = [10, 20, 30, 60, 120].map((n) => h("button", { type: "button", class: "chip", "data-n": n, onclick: () => { sec = n; localStorage.setItem("vp-sec", n); update(); } }, n < 60 ? `${n} วิ` : `${n / 60} นาที`));
-      const b = h("button", { type: "button", class: "water", onclick: send(...big) }), note = h("p", { class: "cmd", role: "status" });
-      rows.push({ id: big[0], x: big[1], btn: b, note, big: true, chips });
-      kids.push(h("h2", {}, big[1].name), h("div", { class: "chips", role: "group", "aria-label": "ระยะเวลาให้น้ำ" }, chips), b, note);
-    }
+    const key = "vp-pick-" + S.current, had = localStorage.getItem(key);
+    // มีอุปกรณ์น้ำตัวเดียวเลือกให้เลย ถ้ามีหลายตัวให้ผู้ใช้เลือกเอง แล้วจำไว้ครั้งต่อไป
+    picked = new Set((had != null ? had.split(",") : water.length === 1 ? [water[0][0]] : []).filter((k) => d.setup.out[k]));
+    const kids = water.length ? [h("h2", {}, "เลือกอุปกรณ์ที่จะเปิด")] : [];
     for (const [id, x] of outs) {
-      if (id === big?.[0]) continue;
-      const lid = `out-${id}`, note = h("small", { role: "status" }), water = M.isWater(x.type);
-      const btn = water ? h("button", { type: "button", class: "ghost small", onclick: send(id, x) }) : h("button", { type: "button", role: "switch", class: "switch", "aria-labelledby": lid, onclick: send(id, x) }, h("i"));
-      rows.push({ id, x, btn, note, water });
-      kids.push(h("div", { class: "outrow" }, icon(M.OUT_TYPES[x.type].icon, 24), h("div", {}, h("b", { id: lid }, x.name), note), btn));
+      const lid = `out-${id}`, note = h("small", { role: "status" }), info = [icon(M.OUT_TYPES[x.type].icon, 24), h("span", {}, h("b", { id: lid }, x.name), note)];
+      const box = water.length ? h("input", { type: "checkbox", checked: picked.has(id), "aria-labelledby": lid, onchange: () => { if (box.checked) picked.add(id); else picked.delete(id); localStorage.setItem(key, [...picked].join()); update(); } }) : null;
+      const btn = M.isWater(x.type) ? null : h("button", { type: "button", role: "switch", class: "switch", "aria-label": `เปิด${x.name}ค้างไว้`, onclick: (e) => { const on = !!device()?.state?.o?.[id]?.on; run(e.currentTarget, () => sendCommands(S.current, [[id]], !on)).then(update); } }, h("i"));
+      rows.push({ id, x, box, btn, note });
+      kids.push(h("div", { class: "outrow" }, h(box ? "label" : "div", { class: "outpick" }, box, info), btn));
     }
+    if (!water.length) return kids;
+    const chips = [10, 20, 30, 60, 120].map((n) => h("button", { type: "button", class: "chip", "data-n": n, onclick: () => { sec = n; localStorage.setItem("vp-sec", n); update(); } }, n < 60 ? `${n} วิ` : `${n / 60} นาที`));
+    const btn = h("button", { type: "button", class: "water", onclick: (e) => { const p = plan(device()); run(e.currentTarget, () => (p.live.length ? sendCommands(S.current, p.live.map((k) => [k]), false) : sendCommands(S.current, p.start, true))).then(update); } }), note = h("p", { class: "cmd", role: "status" });
+    go = { btn, note, chips };
+    kids.push(h("h2", {}, "นานเท่าไร"), h("div", { class: "chips", role: "group", "aria-label": "ระยะเวลาที่เปิด" }, chips), btn, note);
     return kids;
   }
+  /** ปุ่มใหญ่จะทำอะไร: live = ช่องที่กำลังเปิดและต้องหยุด, start = [[ช่อง, วินาที]] ที่จะเปิด */
+  function plan(d) {
+    const out = d.setup.out, st = (isOnline(d) && d.state?.o) || {}, pick = [...picked].filter((k) => out[k]), is = (t) => pick.some((k) => out[k].type === t);
+    const live = Object.keys(out).filter((k) => st[k]?.on && (M.isWater(out[k].type) || (picked.has(k) && st[k].src === "manual" && st[k].left != null)));
+    // ปั๊มต้องหยุดก่อนวาล์วปิด ไม่อย่างนั้นปั๊มจะดันน้ำใส่วาล์วที่ปิดแล้ว
+    const start = pick.filter((k) => !st[k]?.on).map((k) => [k, out[k].type === "valve" && is("pump") ? sec + VALVE_EXTRA : sec]);
+    return { live, start, pick, pump: is("pump"), valve: is("valve"), left: Math.max(0, ...live.map((k) => st[k].left ?? 0)) };
+  }
   function paintOutputs(d, on) {
-    const mode = d.control.mode, tank = tankState(d);
+    const mode = d.control.mode, off = !on ? "ต้องรอให้ ESP32 ออนไลน์ก่อนจึงสั่งได้" : mode === "off" ? "เปลี่ยนจากโหมดหยุดทั้งหมดก่อนจึงสั่งได้" : mode === "panel" ? "ตอนนี้ให้เปิดที่หน้าตู้ ถ้าจะเปิดจากที่นี่ให้เลือก “สั่งจาก Dashboard”" : "";
+    const p = go && plan(d), busy = !!p?.live.length, sent = [];
     for (const r of rows) {
       const st = on ? d.state?.o?.[r.id] : null, live = !!st?.on;
       let cs = commandStatus(S.current, r.id);
-      if (cs?.result === "started" && !live) cs = null;
-      const waiting = cs?.state === "waiting";
-      const blocked = !on ? "ต้องรอให้ ESP32 ออนไลน์ก่อนจึงสั่งได้" : live ? "" : mode === "off" ? "เปลี่ยนจากโหมดหยุดทั้งหมดก่อนจึงสั่งได้" : mode === "panel" ? "ตอนนี้ให้เปิดที่หน้าตู้ ถ้าจะเปิดจากที่นี่ให้เลือก “สั่งจาก Dashboard”" : r.x.type === "pump" && tank === false ? "เติมน้ำในถังก่อนจึงสั่งได้" : "";
-      if (blocked && cs?.state === "ok") cs = null;
-      r.btn.disabled = !!blocked || waiting;
-      const state = live ? `เปิดอยู่ · ${SRC[st.src] || ""}${st.left != null ? ` · เหลือ ${left(st.left)}` : ""}` : "";
-      if (r.big) {
-        r.chips.forEach((c) => { c.setAttribute("aria-pressed", +c.dataset.n === sec); c.disabled = live; });
-        r.btn.classList.toggle("stopping", live);
-        keep(r.btn, [live, st?.left], () => (live ? [icon("stop", 26), `หยุด · เหลือ ${st.left ?? 0} วินาที`] : [icon("drop", 26), r.x.type === "valve" ? "เปิดน้ำเลย" : "รดน้ำเลย"]));
-        r.note.className = "cmd " + (cs?.state || (blocked ? "bad" : ""));
-        text(r.note, cs?.text || blocked || "หยุดเองเมื่อครบเวลา");
-      } else {
-        if (r.water) text(r.btn, live ? "หยุด" : `เปิด ${sec < 60 ? `${sec} วิ` : `${sec / 60} นาที`}`); else r.btn.setAttribute("aria-checked", live);
-        text(r.note, cs && cs.state !== "ok" ? cs.text : state || (on ? "ปิดอยู่" : "ไม่ทราบสถานะ ESP32 ออฟไลน์"));
-      }
+      if ((cs?.result === "started" && !live) || (off && cs?.state === "ok")) cs = null;
+      if (cs) sent.push([r, cs]);
+      if (r.box) r.box.disabled = busy;
+      if (r.btn) { r.btn.disabled = (!live && !!off) || cs?.state === "waiting"; r.btn.setAttribute("aria-checked", live); }
+      text(r.note, cs && cs.state !== "ok" ? cs.text : live ? `เปิดอยู่ · ${SRC[st.src] || ""}${st.left != null ? ` · เหลือ ${left(st.left)}` : ""}` : on ? "ปิดอยู่" : "ไม่ทราบสถานะ ESP32 ออฟไลน์");
     }
+    if (!go) return;
+    const wait = sent.some(([, c]) => c.state === "waiting"), bad = sent.find(([, c]) => c.state === "bad" || c.state === "timeout");
+    const water = p.pump || p.valve || !p.pick.length;
+    const blocked = busy ? "" : off || (!p.pick.length ? "เลือกอุปกรณ์ด้านบนอย่างน้อยหนึ่งอย่างก่อน" : p.pump && tankState(d) === false ? "เติมน้ำในถังก่อนจึงสั่งได้" : !p.start.length ? "อุปกรณ์ที่เลือกเปิดอยู่แล้ว" : "");
+    const dry = !busy && p.pump && !p.valve && rows.some((r) => r.x.type === "valve");
+    go.chips.forEach((c) => { c.setAttribute("aria-pressed", +c.dataset.n === sec); c.disabled = busy; });
+    go.btn.disabled = !!blocked || wait;
+    go.btn.classList.toggle("stopping", busy);
+    keep(go.btn, [busy, p.left, water], () => (busy ? [icon("stop", 26), `หยุด · เหลือ ${left(p.left)}`] : [icon(water ? "drop" : "plug", 26), water ? "รดน้ำเลย" : "เปิดเลย"]));
+    const [cls, msg] = wait ? ["waiting", "ส่งคำสั่งแล้ว กำลังรอ ESP32 ยืนยัน"] : bad ? ["bad", `${bad[0].x.name}: ${bad[1].text}`] : blocked ? ["bad", blocked]
+      : dry ? ["bad", "ยังไม่ได้เลือกวาล์ว ถ้าน้ำจากปั๊มต้องผ่านวาล์ว ให้เลือกวาล์วด้วย"]
+        : ["", !busy && p.pump && p.valve ? `ปั๊มหยุดเองเมื่อครบเวลา แล้ววาล์วปิดตามใน ${VALVE_EXTRA} วินาที` : "หยุดเองเมื่อครบเวลา"];
+    go.note.className = "cmd " + cls;
+    text(go.note, msg);
   }
 
   function update() {

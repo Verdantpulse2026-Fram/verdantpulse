@@ -159,14 +159,19 @@ export async function signUp(name, email, pw) {
 }
 export const rename = (name) => S.be.update({ [`users/${S.user.uid}/name`]: name });
 
-export async function sendCommand(id, out, on, sec = 0) {
-  const cmd = { id: "c" + rand(10, LOW), on, sec, at: S.be.TS, by: S.user.uid }, k = id + out;
-  S.pending[k] = { id: cmd.id, at: now() };
+/** สั่งหลาย OUTPUT พร้อมกันในการเขียนครั้งเดียว list = [[ช่อง, วินาที], …] */
+export async function sendCommands(id, list, on) {
+  const t = now(), changes = {}, mine = {}, names = [];
+  for (const [out, sec = 0] of list) {
+    const cmd = { id: "c" + rand(10, LOW), on, sec: on ? sec : 0, at: S.be.TS, by: S.user.uid };
+    changes[`devices/${id}/control/cmd/${out}`] = cmd;
+    S.pending[id + out] = mine[id + out] = { id: cmd.id, at: t };
+    names.push((S.devices[id]?.setup.out[out]?.name || out) + (on && sec ? ` ${sec} วินาที` : ""));
+  }
   emit();
-  const name = S.devices[id]?.setup.out[out]?.name || out;
   try {
-    await S.be.update({ [`devices/${id}/control/cmd/${out}`]: cmd, ...logEntry(on ? "สั่งเปิด" : "สั่งปิด", `${nameOf(id)}: ${name}${on && sec ? ` ${sec} วินาที` : ""}`) });
-  } catch (e) { delete S.pending[k]; emit(); throw e; }
+    await S.be.update({ ...changes, ...logEntry(on ? "สั่งเปิด" : "สั่งปิด", `${nameOf(id)}: ${names.join(", ")}`) });
+  } catch (e) { for (const k in mine) if (S.pending[k] === mine[k]) delete S.pending[k]; emit(); throw e; }
 }
 export function setMode(id, mode) {
   return S.be.update({ [`devices/${id}/control/mode`]: mode, ...logEntry("เปลี่ยนโหมด", `${nameOf(id)}: ${MODES[mode].name}`) });
