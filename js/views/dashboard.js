@@ -1,7 +1,7 @@
 import { h, keep, text, icon, run, fmt } from "../ui.js";
 import { S, MODES, SRC, device, isOnline, now, select, sendCommands, setMode, commandStatus, mainChannel, tankState, troubles, synced, panelBlock } from "../store.js";
 import * as M from "../model.js";
-import { createScene } from "../scene.js";
+import { createScene, createPot } from "../scene.js";
 import { chartSet, toRows } from "../charts.js";
 import { emptyGarden } from "./devices.js";
 
@@ -32,7 +32,7 @@ export function dashboard() {
   const picker = h("select", { id: "device-pick", "aria-label": "เลือกอุปกรณ์", onchange: (e) => select(e.target.value) });
   const single = h("h1"), place = h("p", { class: "place" }), online = h("span", { class: "online" });
   const heroName = h("span"), heroNum = h("strong", { class: "hero-num" }), heroNote = h("p", { class: "soil-note" });
-  const foreign = h("div");
+  const foreign = h("div"), potBox = h("div", { class: "pots" });
 
   let asked = null, sec = +(localStorage.getItem("vp-sec") || 20);
   const modeBtns = Object.entries(MODES).map(([k, m]) => h("button", {
@@ -52,13 +52,13 @@ export function dashboard() {
   const main = h("div", {},
     h("section", { class: "hero" }, h("div", { class: "wrap hero-grid" },
       h("div", { class: "stage" }, foreign, h("div", { class: "stage-head" }, h("div", {}, single, picker, place), online),
-        h("div", { class: "stage-pic" }, scene.el, h("div", { class: "soil" }, heroName, heroNum, heroNote))),
+        h("div", { class: "stage-pic" }, scene.el, h("div", { class: "soil" }, heroName, heroNum, heroNote)), potBox),
       panel)),
     h("section", { class: "factband" }, h("div", { class: "wrap" }, alertBox, facts)),
     h("section", { class: "wrap band" }, h("div", { class: "sec-head" }, h("h2", {}, "24 ชั่วโมงที่ผ่านมา"), h("a", { href: "#/history" }, "ดูย้อนหลัง 7 วัน")), chartBox));
   const el = h("div");
 
-  let hist = null, off = null, watched = null, drawn = "", charts = null, chartKey = "", rows = [], go = null, picked = new Set();
+  let hist = null, off = null, watched = null, drawn = "", charts = null, chartKey = "", rows = [], go = null, picked = new Set(), pots = [];
   function watchHist(id) {
     if (watched === id) return;
     off?.(); watched = id; hist = null; drawn = "";
@@ -147,13 +147,29 @@ export function dashboard() {
 
     // เส้นอ้างอิงจากเงื่อนไขข้อแรกที่ใช้เซนเซอร์นั้น
     const ruleOf = (id) => (mode === "auto" ? M.entries(d.setup.rules).map(([, r]) => r).find((r) => r.on && r.t == null && r.c0?.in === id && r.c0.op !== "is") : null);
-    const isSoil = hero?.type === "soil", hr = hero && ruleOf(hero.id), val = hero ? v[hero.id] : null;
+    const dryOf = (c) => { const r = c.type === "soil" && ruleOf(c.id); return r && r.c0.op === "lt" ? r.c0.v : null; };
+    const isSoil = hero?.type === "soil", val = hero ? v[hero.id] : null;
     const running = (types) => on && M.entries(d.setup.out).some(([k, x]) => types.includes(x.type) && st.o?.[k]?.on);
-    scene.update({ soil: isSoil ? val : 55, tankOk: tank, pump: running(["pump", "valve"]), light: running(["light"]), online: on, dry: isSoil && hr?.c0.op === "lt" ? hr.c0.v : null });
+    scene.update({ soil: isSoil ? val : 55, tankOk: tank, pump: running(["pump", "valve"]), light: running(["light"]), online: on, dry: hero ? dryOf(hero) : null });
     text(heroName, hero?.name || "ยังไม่มีเซนเซอร์");
     text(heroNum, hero ? M.showValue(hero, val) : "–");
     heroNum.classList.toggle("words", !!hero?.words);
-    text(heroNote, !hero ? "เพิ่ม INPUT ในหน้าอุปกรณ์" : val == null ? "ยังไม่มีค่าจากเซนเซอร์" : (on ? "" : "ค่าล่าสุดก่อนออฟไลน์ ") + (isSoil && hr?.c0.op === "lt" ? (val < hr.c0.v ? "ดินแห้ง ถึงเวลารดน้ำ" : "ความชื้นพอดี") : ""));
+    const noteOf = (x, dry) => (x == null ? "ยังไม่มีค่าจากเซนเซอร์" : (on ? "" : "ค่าล่าสุดก่อนออฟไลน์ ") + (dry != null ? (x < dry ? "ดินแห้ง ถึงเวลารดน้ำ" : "ความชื้นพอดี") : ""));
+    text(heroNote, hero ? noteOf(val, dryOf(hero)) : "เพิ่ม INPUT ในหน้าอุปกรณ์");
+
+    // เซนเซอร์ดินตัวที่ 2 เป็นต้นไป มีกระถางของตัวเอง
+    const more = chs.filter((c) => c.type === "soil" && c.id !== hero?.id);
+    keep(potBox, [S.current, more.map((c) => [c.id, c.name])], () => {
+      pots = more.map((c) => ({ id: c.id, pot: createPot(), num: h("strong"), note: h("p", { class: "soil-note" }), at: h("small") }));
+      return pots.map((p, i) => h("div", { class: "potrow" }, p.pot.el, h("div", {}, h("span", {}, more[i].name), p.num, p.note, p.at)));
+    });
+    more.forEach((c, i) => {
+      const x = v[c.id] ?? null, dry = dryOf(c), p = pots[i];
+      p.pot.update({ soil: x, dry, online: on });
+      text(p.num, M.showValue(c, x));
+      text(p.note, noteOf(x, dry));
+      text(p.at, dry != null ? `รดเมื่อต่ำกว่า ${dry}%` : "");
+    });
 
     const noPanel = panelBlock(d);
     for (const b of modeBtns) { b.setAttribute("aria-checked", b.dataset.k === mode); if (b.dataset.k === "panel") b.classList.toggle("dim", !!noPanel && mode !== "panel"); }
@@ -165,7 +181,7 @@ export function dashboard() {
     paintOutputs(d, on);
 
     const active = M.entries(d.setup.rules).filter(([, r]) => r.on).length, nx = mode === "auto" ? nextRun(d.setup.rules, t) : null;
-    const list = chs.filter((c) => c.id !== hero?.id).map((c) => [c.name, M.showValue(c, v[c.id])]);
+    const list = chs.filter((c) => c.id !== hero?.id && c.type !== "soil").map((c) => [c.name, M.showValue(c, v[c.id])]);
     if (M.entries(d.setup.out).some(([, x]) => M.isWater(x.type))) list.push(["ให้น้ำล่าสุด", st.lastWater ? fmt.ago(t - st.lastWater) : "ยังไม่เคย"]);
     list.push(["เงื่อนไข", mode === "auto" ? (active ? `ใช้อยู่ ${active} ข้อ` : "ยังไม่ได้ตั้ง") : "พักไว้"]);
     if (nx) list.push(["ตั้งเวลารอบถัดไป", nextLabel(nx, t)]);

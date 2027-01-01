@@ -8,6 +8,37 @@ const LEAVES = [
 ];
 const TONE = [["#3f9a4d", "#2f7f41"], ["#5bb653", "#459a47"], ["#86cf5e", "#66b74f"]];
 
+// ต้นไม้ กระถาง และหัววัด ใช้ร่วมกันทั้งภาพใหญ่และกระถางของเซนเซอร์ดินตัวถัดไป
+const PLANT = `<path d="M468 268C462 220 476 170 468 96" fill="none" stroke="#3b7f3d" stroke-width="8" stroke-linecap="round"/>
+  <g class="leaves">${LEAVES.map(([x, y, a, s, t]) => `<g transform="translate(${x} ${y})"><g class="leaf" data-a="${a}"><g transform="scale(${s} ${Math.abs(a) > 90 ? -s : s})"><path d="${LEAF}" fill="${TONE[t][0]}"/><path d="${HALF}" fill="${TONE[t][1]}"/><path d="M4-1Q56-4 104-15" fill="none" stroke="#d3efb4" stroke-width="2" opacity=".7"/></g></g></g>`).join("")}</g>
+
+  <g clip-path="url(#cP)"><path d="M340 274H600V402H340Z" fill="url(#gS)"/>
+    <g fill="#a9754f"><circle cx="392" cy="312" r="4"/><circle cx="436" cy="360" r="5"/><circle cx="512" cy="330" r="4"/><circle cx="548" cy="372" r="4"/><circle cx="476" cy="300" r="3"/><circle cx="410" cy="382" r="3"/></g>
+    <path d="M468 274q-4 30-28 46M468 274q2 40 14 62M468 274q14 24 38 30" stroke="#d8b48c" stroke-width="3" fill="none"/>
+    <g class="wet"><path d="M330 4q20-8 40 0t40 0 40 0 40 0 40 0 40 0 40 0V150H330Z" fill="url(#gM)"/></g></g>
+  <path d="M352 262H588L566 388a14 14 0 0 1-14 12H388a14 14 0 0 1-14-12Z" fill="none" stroke="#f4f7ee" stroke-width="5"/>
+  <rect x="342" y="252" width="256" height="18" rx="7" fill="#f4f7ee"/><rect x="342" y="262" width="256" height="8" rx="4" fill="#cfdcc8"/>
+  <g class="marks"><g class="mk dry"><path d="M330 0H606" /><text x="612" y="5"></text></g></g>`;
+const PROBE = `<path d="M532 262h16v64l-8 12-8-12Z" fill="#1b2b34"/><path d="M536 292h8v30l-4 6-4-6Z" fill="#54b5ec"/>`;
+const Y = (p) => 398 - (p / 100) * 124;
+/** ระดับน้ำในดิน ใบที่ลู่เมื่อแห้ง และเส้นจุดที่เริ่มรด */
+function paintPlant(box, soil, dry) {
+  box.querySelector(".wet").style.transform = `translateY(${soil == null ? 420 : Y(soil)}px)`;
+  const droop = soil == null ? 0 : Math.max(0, Math.min(1, (45 - soil) / 35)) * 34;
+  for (const g of box.querySelectorAll(".leaf")) { const a = +g.dataset.a; g.style.transform = `rotate(${a + (a < -90 ? -droop : droop)}deg)`; }
+  const m = box.querySelector(".mk.dry");
+  m.style.display = dry == null ? "none" : "";
+  if (dry != null) { m.style.transform = `translateY(${Y(dry)}px)`; m.querySelector("text").textContent = `รด ${dry}%`; }
+}
+
+/** กระถางเล็กของเซนเซอร์ดินตัวที่ 2 เป็นต้นไป ใช้สีไล่ระดับที่ภาพใหญ่ประกาศไว้ จึงต้องอยู่หน้าเดียวกับ createScene */
+export function createPot() {
+  const box = document.createElement("div");
+  box.className = "scene pot";
+  box.innerHTML = `<svg viewBox="320 30 300 384" aria-hidden="true"><circle cx="470" cy="190" r="146" class="halo"/><ellipse cx="480" cy="406" rx="128" ry="8" class="shade"/>${PLANT}<path d="M540 264V236" stroke="#ffbf3c" stroke-width="4"/>${PROBE}</svg>`;
+  return { el: box, update({ soil, dry, online }) { box.classList.toggle("off", !online); paintPlant(box, soil, dry); } };
+}
+
 export function createScene() {
   const box = document.createElement("div");
   box.className = "scene";
@@ -42,26 +73,15 @@ export function createScene() {
   <path class="flow" d="M230 386H300Q318 386 318 368V256Q318 238 336 238H392Q404 238 404 250" fill="none" stroke="#54b5ec" stroke-width="5" stroke-linecap="round"/>
   <g class="drops" fill="#6fc6f2"><circle cx="404" cy="256" r="4.500"/><circle cx="399" cy="256" r="3"/><circle cx="409" cy="256" r="3"/></g>
 
-  <path d="M468 268C462 220 476 170 468 96" fill="none" stroke="#3b7f3d" stroke-width="8" stroke-linecap="round"/>
-  <g class="leaves">${LEAVES.map(([x, y, a, s, t]) => `<g transform="translate(${x} ${y})"><g class="leaf" data-a="${a}"><g transform="scale(${s} ${Math.abs(a) > 90 ? -s : s})"><path d="${LEAF}" fill="${TONE[t][0]}"/><path d="${HALF}" fill="${TONE[t][1]}"/><path d="M4-1Q56-4 104-15" fill="none" stroke="#d3efb4" stroke-width="2" opacity=".7"/></g></g></g>`).join("")}</g>
-
-  <g clip-path="url(#cP)"><path d="M340 274H600V402H340Z" fill="url(#gS)"/>
-    <g fill="#a9754f"><circle cx="392" cy="312" r="4"/><circle cx="436" cy="360" r="5"/><circle cx="512" cy="330" r="4"/><circle cx="548" cy="372" r="4"/><circle cx="476" cy="300" r="3"/><circle cx="410" cy="382" r="3"/></g>
-    <path d="M468 274q-4 30-28 46M468 274q2 40 14 62M468 274q14 24 38 30" stroke="#d8b48c" stroke-width="3" fill="none"/>
-    <g class="wet"><path d="M330 4q20-8 40 0t40 0 40 0 40 0 40 0 40 0 40 0V150H330Z" fill="url(#gM)"/></g></g>
-  <path d="M352 262H588L566 388a14 14 0 0 1-14 12H388a14 14 0 0 1-14-12Z" fill="none" stroke="#f4f7ee" stroke-width="5"/>
-  <rect x="342" y="252" width="256" height="18" rx="7" fill="#f4f7ee"/><rect x="342" y="262" width="256" height="8" rx="4" fill="#cfdcc8"/>
-  <g class="marks"><g class="mk dry"><path d="M330 0H606" /><text x="612" y="5"></text></g></g>
-
+${PLANT}
   <g><path d="M540 326V240Q540 226 556 226H610Q626 226 626 212V196" fill="none" stroke="#ffbf3c" stroke-width="3"/>
-    <path d="M532 262h16v64l-8 12-8-12Z" fill="#1b2b34"/><path d="M536 292h8v30l-4 6-4-6Z" fill="#54b5ec"/>
+    ${PROBE}
     <rect x="598" y="104" width="58" height="94" rx="6" fill="#17242b"/><rect x="606" y="110" width="42" height="16" rx="2" fill="#3c4d55"/><path d="M610 122v-8h7v8h7v-8h7v8h7v-8h6" fill="none" stroke="#ffd98a" stroke-width="2"/>
     <rect x="608" y="132" width="38" height="32" rx="3" fill="#b9c6c4"/><rect x="608" y="132" width="38" height="7" rx="3" fill="#dfe7e4"/>
     <circle class="led" cx="627" cy="178" r="5"/><g fill="#d8b36a">${[0, 1, 2, 3, 4, 5].map((i) => `<rect x="599" y="${134 + i * 9}" width="4" height="5"/><rect x="651" y="${134 + i * 9}" width="4" height="5"/>`).join("")}</g></g>
 </svg>`.replace("4.500", "4.5");
   const $ = (s) => box.querySelector(s);
-  const svg = $("svg"), leaves = [...box.querySelectorAll(".leaf")];
-  const Y = (p) => 398 - (p / 100) * 124;
+  const svg = $("svg");
 
   return {
     el: box,
@@ -70,17 +90,9 @@ export function createScene() {
       box.classList.toggle("pumping", !!pump && online);
       box.classList.toggle("lit", !!light);
       box.classList.toggle("off", !online);
-      $(".wet").style.transform = `translateY(${soil == null ? 420 : Y(s)}px)`;
       $(".tankw").style.transform = `translateY(${tankOk === false ? 372 : 232}px)`;
       $(".float").style.transform = `translateY(${tankOk === false ? 132 : 0}px)`;
-      const droop = soil == null ? 0 : Math.max(0, Math.min(1, (45 - s) / 35)) * 34;
-      for (const g of leaves) {
-        const a = +g.dataset.a, left = a < -90;
-        g.style.transform = `rotate(${a + (left ? -droop : droop)}deg)`;
-      }
-      const m = $(".mk.dry");
-      m.style.display = dry == null ? "none" : "";
-      if (dry != null) { m.style.transform = `translateY(${Y(dry)}px)`; m.querySelector("text").textContent = `รด ${dry}%`; }
+      paintPlant(box, soil, dry);
       svg.setAttribute("aria-label", `ภาพจำลอง: ความชื้นดิน ${soil == null ? "ไม่มีข้อมูล" : Math.round(s) + "%"} ${tankOk === false ? "น้ำในถังไม่พอ" : "มีน้ำในถัง"} ${pump ? "กำลังรดน้ำ" : "ปั๊มหยุด"}`);
     },
   };

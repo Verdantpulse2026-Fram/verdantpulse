@@ -79,6 +79,8 @@ textarea{resize:vertical}
 .soil>span{font-weight:500;color:#d5e7da}
 .hero-num{display:block;font:700 clamp(62px,8vw,104px)/1 var(--head);color:#fff}
 .soil-note{color:var(--lime);font-weight:500;max-width:15em}
+.pots{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px 28px;padding-block:22px 26px}.pots:empty{display:none}
+.potrow{display:grid;grid-template-columns:clamp(112px,14vw,150px) minmax(0,1fr);gap:20px;align-items:center}.potrow span{font-weight:500;color:#d5e7da;overflow-wrap:anywhere}.potrow strong{display:block;font:700 clamp(44px,5vw,64px)/1.05 var(--head);color:#fff}.potrow small{color:#d5e7da}.pot .mk text{display:none}
 .foreign{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;border-radius:12px;background:var(--forest2);margin-bottom:14px}.foreign a{color:var(--lime)}
 .panel{background:var(--card);color:var(--ink);border-radius:22px;padding:clamp(18px,2vw,28px);margin-block:26px;display:grid;gap:13px}
 .panel h2{font-size:19px}.panel h2:not(:first-child){margin-top:9px}
