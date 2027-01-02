@@ -160,6 +160,9 @@
               "low": {
                 ".validate": "newData.isBoolean()"
               },
+              "rod": {
+                ".validate": "newData.isBoolean()"
+              },
               "out": {
                 ".validate": "newData.isString() && newData.val().matches(/^o[0-5]$/) && newData.parent().parent().parent().child('out').child(newData.val()).exists()"
               },

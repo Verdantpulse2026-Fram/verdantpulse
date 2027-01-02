@@ -59,6 +59,22 @@ int main() {
   CHECK(tankOk(s, x)); x.v[4] = 0; CHECK(!tankOk(s, x)); x.v[4] = NAN; CHECK(!tankOk(s, x)); CHECK(tankOk(Setup(), x));   // ไม่มีลูกลอย = ไม่ล็อก
   CHECK(analogPercent(IN_SOIL, 3000, 3000, 1300) == 0); CHECK(analogPercent(IN_SOIL, 1300, 3000, 1300) == 100);
   CHECK(isnan(analogPercent(IN_SOIL, 0, 3000, 1300))); CHECK(isnan(analogPercent(IN_SOIL, 4095, 3000, 1300))); CHECK(analogPercent(IN_ANALOG, 0, 0, 4095) == 0);
+  // เซนเซอร์ดินแบบแท่งเหล็ก
+  CHECK(analogPercent(IN_SOIL, 4095, 3500, 1300, true) == 0); CHECK(isnan(analogPercent(IN_SOIL, 0, 3500, 1300, true))); CHECK(analogPercent(IN_SOIL, 400, 3500, 1300, true) == 100); CHECK(isnan(analogPercent(IN_SOIL, 400, 3500, 1300)));
+  {
+    Setup d; CHECK(!load(R"({"in":{"i0":{"type":"soil","pin":32,"a":3500,"b":1300,"rod":true},"i1":{"type":"soil","pin":35,"a":3500,"b":1300},"i2":{"type":"ldr","pin":33,"a":4000,"b":200,"rod":true}},
+      "out":{"o0":{"type":"pump","pin":26},"o1":{"type":"valve","pin":27},"o2":{"type":"fan","pin":25}},
+      "rules":{"r0":{"on":true,"out":"o0","sec":20,"gap":1,"c0":{"in":"i0","op":"lt","v":35}},"r1":{"on":true,"out":"o1","sec":20,"gap":1,"c0":{"in":"i1","op":"lt","v":35}},
+        "r2":{"on":true,"out":"o2","sec":20,"gap":1,"c0":{"in":"i0","op":"lt","v":35}},"r3":{"on":true,"out":"o1","sec":20,"gap":1,"c0":{"in":"i0","op":"lt","v":35},"c1":{"in":"i1","op":"lt","v":50}}}})", d));
+    CHECK(d.in[0].rod); CHECK(!d.in[1].rod); CHECK(!d.in[2].rod);
+    Values y; y.v[0] = 0; y.v[2] = 0; DryGuard g;
+    CHECK(!g.starting(1, d, y)); CHECK(!g.starting(2, d, y));                                                          // เซนเซอร์ธรรมดาและพัดลมไม่นับ
+    for (int n = 0; n < 3; n++) { CHECK(!g.locked(0)); CHECK(g.starting(0, d, y)); } CHECK(g.locked(0)); CHECK(!g.starting(0, d, y)); CHECK(!g.locked(3));   // ครบ 3 รอบแล้วล็อกเฉพาะเงื่อนไขนั้น
+    g.hide(d, y, 1); CHECK(y.v[0] == 0); g.hide(d, y, 1 << 3); CHECK(y.v[0] == 0); g.hide(d, y, 0); CHECK(isnan(y.v[0])); CHECK(y.v[2] == 0);   // รอให้รอบที่ทำอยู่จบก่อน
+    CHECK(!g.recover(d, y)); y.v[0] = 1; CHECK(!g.recover(d, y)); CHECK(g.locked(0)); y.v[0] = 5; CHECK(g.recover(d, y)); CHECK(!g.locked(0)); CHECK(!g.recover(d, y)); g.hide(d, y, 0); CHECK(y.v[0] == 5);
+    y.v[0] = 20; CHECK(!g.starting(0, d, y));                                                                          // แห้งแต่ยังอ่านค่าได้ รดต่อได้ไม่จำกัดรอบ
+    d.in[1].rod = true; y.v[0] = 0; y.v[2] = 30; CHECK(g.starting(3, d, y)); CHECK(!g.recover(d, y)); CHECK(g.n[3] == 1);   // ตัวที่สองเปียก ไม่ล้างตัวนับของตัวที่หลุด
+  }
   CHECK(commandFresh(1000000, 995000)); CHECK(!commandFresh(1000000, 960000)); CHECK(clampSec(OUT_PUMP, 0) == 1); CHECK(clampSec(OUT_FAN, 999999) == 43200);
 
   // ปุ่มหน้าตู้

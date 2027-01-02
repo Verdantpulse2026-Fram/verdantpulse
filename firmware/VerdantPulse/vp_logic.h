@@ -16,7 +16,8 @@ static const uint32_t OTHER_MAX_SEC = 43200;    // อุปกรณ์อื�
 static const uint32_t COMMAND_TTL_MS = 30000;   // คำสั่งเก่ากว่านี้ถือว่าหมดอายุ
 
 // out, sec, latch ใช้กับปุ่มหน้าตู้: สั่ง OUTPUT ไหน นานสุดกี่วินาที (0 = จนกว่าจะกดปิด) และเป็นสวิตช์ค้างหรือปุ่มกดเด้ง
-struct In { InType type = IN_NONE; uint8_t pin = 0; int16_t a = 0, b = 4095; bool low = true; int8_t out = -1; uint16_t sec = 0; bool latch = false; };
+struct In { InType type = IN_NONE; uint8_t pin = 0; int16_t a = 0, b = 4095; bool low = true; int8_t out = -1; uint16_t sec = 0; bool latch = false;
+  bool rod = false; };                          // เซนเซอร์ดินแบบแท่งเหล็ก: แห้งสุดให้ค่าสูงสุดของ ADC ซึ่งปกติ ไม่ใช่สายหลุด
 struct Out { OutType type = OUT_NONE; uint8_t pin = 0; bool low = true; };
 struct Cond { int8_t ch = -1; Op op = OP_LT; float v = 0; };
 struct Rule {
@@ -43,9 +44,11 @@ inline uint32_t clampSec(OutType type, long s) {
 }
 
 // แปลงค่า ADC เป็นเปอร์เซ็นต์ (a = ค่าที่ 0%, b = ค่าที่ 100%) เซนเซอร์ดินที่ให้ค่านอกช่วงปกติถือว่าเสียหรือสายหลุด
-inline float analogPercent(InType type, int raw, int a, int b) {
+// แบบแท่งเหล็ก (rod) ใช้ได้ทั้งช่วง ยกเว้นใกล้ 0 ซึ่งคือสายขาดหรือลัดลง GND
+inline float analogPercent(InType type, int raw, int a, int b, bool rod = false) {
   if (a == b) return NAN;
-  if (type == IN_SOIL) {
+  if (type == IN_SOIL && rod) { if (raw < 50) return NAN; }
+  else if (type == IN_SOIL) {
     const int lo = a < b ? a : b, hi = a < b ? b : a;
     if (raw < lo - 500 || raw > hi + 700 || raw < 50 || raw > 4090) return NAN;
   }
@@ -101,6 +104,43 @@ inline const char* stopReason(OutType type, Mode mode, Src src, const Rule* r, c
   if (isWater(type) && ranMs >= (uint32_t)WATER_MAX_SEC * 1000) return "done";
   return nullptr;
 }
+
+// ── กันน้ำท่วมของเซนเซอร์แบบแท่งเหล็ก ──
+// หัววัดหลุดจากดินให้ค่าเท่ากับดินแห้งสุด แยกกันไม่ได้จากค่าอย่างเดียว จึงให้แต่ละเงื่อนไขรดขณะแห้งสุดได้ 3 รอบ
+// ถ้าค่ายังไม่ขยับให้หยุดเงื่อนไขนั้น จนกว่าค่าจะเกิน ROD_DRY หรือผู้ใช้บันทึกการตั้งค่าใหม่ (หน้าสาธิตไม่มีค่า ADC จริง js/engine.js จึงไม่มีส่วนนี้)
+static const float ROD_DRY = 1;
+static const uint8_t DRY_RUNS = 3;
+inline bool onRod(const Setup& s, const Cond& c) { return c.ch >= 0 && !(c.ch & 1) && s.in[c.ch / 2].type == IN_SOIL && s.in[c.ch / 2].rod; }
+struct DryGuard {
+  uint8_t n[MAX_RULES] = {};                      // รอบที่รดไปขณะแห้งสุด เก็บลงแฟลชด้วย บอร์ดรีเซ็ตแล้วจึงไม่นับใหม่
+  bool locked(uint8_t i) const { return n[i] >= DRY_RUNS; }
+  // เรียกก่อนเปิดรีเลย์ คืน true เมื่อตัวนับเปลี่ยนและต้องบันทึก
+  bool starting(uint8_t i, const Setup& s, const Values& x) {
+    const Rule& r = s.rules[i];
+    if (r.out < 0 || !isWater(s.out[r.out].type) || locked(i)) return false;
+    for (const Cond& c : r.c) if (onRod(s, c) && x.v[c.ch] <= ROD_DRY) { n[i]++; return true; }
+    return false;
+  }
+  // ล้างตัวนับเมื่อหัววัดแท่งเหล็กทุกตัวของเงื่อนไขนั้นอ่านได้เกินแห้งสุด คืน true เมื่อต้องบันทึก
+  bool recover(const Setup& s, const Values& x) {
+    bool changed = false;
+    for (uint8_t i = 0; i < MAX_RULES; i++) if (n[i]) {
+      bool wet = true;
+      for (const Cond& c : s.rules[i].c) if (onRod(s, c) && !(x.v[c.ch] > ROD_DRY)) wet = false;
+      if (wet) { n[i] = 0; changed = true; }
+    }
+    return changed;
+  }
+  // ช่องที่ล็อกแล้วแสดงเป็นอ่านไม่ได้ ผู้ใช้จะได้รู้ว่าต้องไปดูหัววัด (running = บิตของเงื่อนไขที่กำลังเปิดอุปกรณ์อยู่ รอให้จบรอบก่อน)
+  void hide(const Setup& s, Values& x, uint16_t running) const {
+    for (uint8_t i = 0; i < MAX_RULES; i++) if (locked(i)) for (const Cond& c : s.rules[i].c) {
+      if (!onRod(s, c) || !(x.v[c.ch] <= ROD_DRY)) continue;
+      bool busy = false;
+      for (uint8_t k = 0; k < MAX_RULES; k++) if (running >> k & 1) for (const Cond& d : s.rules[k].c) busy |= d.ch == c.ch;
+      if (!busy) x.v[c.ch] = NAN;
+    }
+  }
+};
 
 // ปุ่มหน้าตู้เปลี่ยนสถานะ (down = กดลง หรือสับสวิตช์ไปทางเปิด): 1 = เปิด, -1 = ปิด, 0 = ไม่ทำอะไร
 inline int panelAction(const In& b, Mode mode, bool down, bool running) {

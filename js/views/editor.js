@@ -48,10 +48,11 @@ export function ioEditor(draft, changed) {
       list.map(([id, x]) => {
         const T = types[x.type];
         return h("div", { class: "iorow", "data-dir": dir }, h("span", { class: "ioicon" }, icon(T.icon, 24)),
-          h("div", { class: "ioname" }, h("input", { value: x.name, maxlength: M.NAME_MAX, "aria-label": `ชื่อของ ${T.name}`, oninput: (e) => { x.name = e.target.value; changed(); } }), h("small", {}, `${T.name} · ${T.part}`)),
+          h("div", { class: "ioname" }, h("input", { value: x.name, maxlength: M.NAME_MAX, "aria-label": `ชื่อของ ${T.name}`, oninput: (e) => { x.name = e.target.value; changed(); } }), h("small", {}, `${T.name} · ${M.partOf(x, T)}`)),
           h("label", { class: "iopin" }, "ขา ", sel(`ขาของ ${x.name}`, M.pinsFor(dir, x.type).filter((p) => p === x.pin || !used.has(p)).map((p) => [p, M.pinName(p)]), x.pin, (v) => { x.pin = +v; draw(); changed(); })),
           dir === "out" ? h("label", { class: "iolow" }, "รีเลย์ทำงานเมื่อ ", sel(`สัญญาณของ ${x.name}`, [["1", "LOW (ทั่วไป)"], ["0", "HIGH"]], x.low ? "1" : "0", (v) => { x.low = v === "1"; changed(); }))
             : x.type === "float" || x.type === "button" ? h("label", { class: "iolow" }, x.type === "float" ? "มีน้ำเมื่อ " : "เปิดเมื่อ ", sel(`สัญญาณของ ${x.name}`, [["1", "ต่อถึง GND"], ["0", "มีไฟ 3.3V"]], x.low ? "1" : "0", (v) => { x.low = v === "1"; changed(); })) : null,
+          x.type === "soil" ? h("label", { class: "iolow" }, "แบบ ", sel(`แบบของ ${x.name}`, [["", "Capacitive (แผ่นเคลือบ)"], ["1", "แท่งเหล็ก 2 ขา"]], x.rod ? "1" : "", (v) => act(() => M.setRod(x, !!v))())) : null,
           x.type === "button" ? buttonRow(x) : null,
           h("button", { type: "button", class: "ghost small dangert", "aria-label": `ลบ ${x.name}`, onclick: act(() => { const n = M.removeIo(draft, dir, id); if (n) toast(`ลบ ${x.name} และเงื่อนไขที่ใช้อีก ${n} ข้อ`); }) }, "ลบ"));
       }),

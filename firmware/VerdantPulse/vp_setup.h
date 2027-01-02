@@ -59,6 +59,7 @@ inline const char* parseSetup(JsonObjectConst j, Setup& out) {
     if (taken >> pin & 1) return "pin_twice";
     taken |= 1ULL << pin;
     n.pin = pin; n.a = o["a"] | 0; n.b = o["b"] | 4095; n.low = o["low"] | true;
+    n.rod = n.type == IN_SOIL && (o["rod"] | false);
     if (isAnalog(n.type) && n.a == n.b) return "in_cal";
   }
   for (uint8_t i = 0; i < MAX_OUT; i++) {

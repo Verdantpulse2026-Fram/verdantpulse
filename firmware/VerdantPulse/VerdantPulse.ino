@@ -25,7 +25,7 @@
 #include "vp_setup.h"
 #include "google_roots.h"
 
-static const char* FW = "2.1.0";
+static const char* FW = "2.2.0";
 static const int PIN_LED = 2;
 static const uint32_t POLL_MS = 3000, STATE_MS = 15000, TOKEN_MS = 50UL * 60000;
 static const uint32_t SLOT_SEC = 600, SLOT_COUNT = 1008;   // ทุก 10 นาที เก็บวน 7 วัน
@@ -66,6 +66,7 @@ DallasTemperature* dallas[MAX_IN] = {};
 uint32_t goodAt[MAX_CH] = {};
 bool suppressed[MAX_RULES] = {};
 int64_t fired[MAX_RULES] = {};
+DryGuard dry;
 
 // ใช้เฉพาะตัวจับเวลาของปุ่มหน้าตู้ ตั้งค่าครั้งเดียวก่อนเริ่มจับเวลา
 Debounce keys[MAX_IN];
@@ -193,7 +194,7 @@ void sense(Values& next, uint32_t ms) {
   slowAt = ms;
   const uint8_t i = turn; turn = (turn + 1) % MAX_IN;     // ครบทุกตัวใน 2.4 วินาที
   const In& n = setupCfg.in[i];
-  if (isAnalog(n.type)) { rawIn[i] = readAnalog(n.pin); put(next, i * 2, analogPercent(n.type, rawIn[i], n.a, n.b), ms); }
+  if (isAnalog(n.type)) { rawIn[i] = readAnalog(n.pin); put(next, i * 2, analogPercent(n.type, rawIn[i], n.a, n.b, n.rod), ms); }
   else if (dhts[i]) {
     const float h = dhts[i]->readHumidity(), t = dhts[i]->readTemperature();
     put(next, i * 2, t >= -40 && t <= 85 ? t : NAN, ms); put(next, i * 2 + 1, h >= 0 && h <= 100 ? h : NAN, ms);
@@ -209,6 +210,13 @@ uint32_t sinceRun(uint8_t o, uint32_t ms) {       // วินาทีตั้
   if (timeReady() && !r.ran && ms > 60000) return UINT32_MAX;            // ไม่เคยทำงานเลย
   return (ms - (r.ran ? r.offMs : 0)) / 1000;      // ยังไม่รู้เวลาจริง: นับใหม่จากตอนบูต กันปั๊มวนเมื่อบอร์ดรีเซ็ตซ้ำ
 }
+void saveDry() { prefs.putBytes("dry", dry.n, sizeof(dry.n)); }
+void checkRods() {                                // เรียกขณะถือ lock หลังได้ค่าชุดใหม่
+  if (dry.recover(setupCfg, values)) saveDry();
+  uint16_t running = 0;
+  for (const Run& r : runs) if (r.on && r.rule >= 0) running |= 1 << r.rule;
+  dry.hide(setupCfg, values, running);
+}
 void decide(uint32_t ms) {                        // เรียกขณะถือ lock
   Clock k;
   if (timeReady()) { const time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); k.ready = true; k.wday = t.tm_wday; k.minute = t.tm_hour * 60 + t.tm_min; k.stamp = now / 60; }
@@ -222,9 +230,10 @@ void decide(uint32_t ms) {                        // เรียกขณะถ
     const Rule& r = setupCfg.rules[i];
     if (!r.used) continue;
     if (suppressed[i] && !condsTrue(r, values)) suppressed[i] = false;
-    if (mode != MODE_AUTO || runs[r.out].on || (setupCfg.out[r.out].type == OUT_PUMP && !tank)) continue;
+    if (mode != MODE_AUTO || dry.locked(i) || runs[r.out].on || (setupCfg.out[r.out].type == OUT_PUMP && !tank)) continue;
     if (!ruleShouldStart(r, values, sinceRun(r.out, ms), suppressed[i], k, fired[i])) continue;
     if (r.timed) { fired[i] = k.stamp; prefs.putBytes("fired", fired, sizeof(fired)); }
+    if (dry.starting(i, setupCfg, values)) { saveDry(); if (dry.locked(i)) Serial.printf("เงื่อนไข %u: รอบสุดท้ายขณะดินแห้งสุด ถ้าค่าไม่ขยับจะหยุดรด\n", i + 1); }
     outStart(r.out, r.timed ? SRC_TIME : SRC_RULE, i, r.hold ? 0 : r.sec);
   }
 }
@@ -245,6 +254,7 @@ const char* acceptSetup(JsonObject j, uint32_t rev) {
   for (uint8_t o = 0; o < MAX_OUT; o++) sameWiring &= n.out[o].type == setupCfg.out[o].type && n.out[o].pin == setupCfg.out[o].pin && n.out[o].low == setupCfg.out[o].low;
   for (uint8_t o = 0; o < MAX_OUT; o++) if (setupCfg.out[o].type != OUT_NONE && runs[o].on && (!sameWiring || !isUser(runs[o].src))) outStop(o, "mode");
   setupRev = rev; setupError = nullptr; stateDirty = true;
+  dry = DryGuard(); saveDry();                    // ผู้ใช้เข้ามาดูแล้ว ให้เริ่มนับใหม่
   if (sameWiring) { setupCfg = n; memset(suppressed, 0, sizeof(suppressed)); memset(fired, 0, sizeof(fired)); }
   else restartAt = millis() + 1500;               // เปลี่ยนขา: ปิดทุกอย่างแล้วเริ่มใหม่ให้สะอาด
   Serial.printf("รับการตั้งค่าชุดที่ %u%s\n", (unsigned)rev, sameWiring ? "" : " กำลังรีสตาร์ต");
@@ -346,6 +356,7 @@ void setup() {
   if (esp_timer_create(&ka, &kt) == ESP_OK) esp_timer_start_periodic(kt, 10000);
   if (prefs.isKey("runs") && prefs.getBytesLength("runs") == sizeof(lastRunMs)) prefs.getBytes("runs", lastRunMs, sizeof(lastRunMs));
   if (prefs.isKey("fired") && prefs.getBytesLength("fired") == sizeof(fired)) prefs.getBytes("fired", fired, sizeof(fired));
+  if (prefs.isKey("dry") && prefs.getBytesLength("dry") == sizeof(dry.n)) prefs.getBytes("dry", dry.n, sizeof(dry.n));
   for (uint8_t o = 0; o < MAX_OUT; o++) if (isWater(setupCfg.out[o].type)) lastWaterMs = std::max(lastWaterMs, lastRunMs[o]);
   if (hasIdentity()) cloudState = "wait";
   sendInfo("boot");
@@ -360,6 +371,7 @@ void loop() {
   {
     Guard g;
     values = next;
+    checkRods();
     Command c;
     while (xQueueReceive(cmdQ, &c, 0) == pdTRUE) runCommand(c);
     Press p;

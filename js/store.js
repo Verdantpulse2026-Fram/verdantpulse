@@ -47,8 +47,12 @@ export function tankState(d) {
 /** เหตุผลที่ยังเลือกโหมดหน้าตู้ไม่ได้: null = เลือกได้ | "button" = ยังไม่ได้ตั้งปุ่ม | "old" = เฟิร์มแวร์ก่อน 2.1 ไม่รู้จักโหมดนี้ */
 export function panelBlock(d) {
   if (!hasPanel(d.setup)) return "button";
+  return fwAtLeast(d, 1) ? null : "old";
+}
+/** เฟิร์มแวร์ในบอร์ดเป็น 2.minor ขึ้นไปหรือไม่ */
+function fwAtLeast(d, minor) {
   const [a, b] = String(d.state?.fw || "0").split(".").map(Number);
-  return a > 2 || (a === 2 && b >= 1) ? null : "old";
+  return a > 2 || (a === 2 && b >= minor);
 }
 export const synced = (d) => d.state?.rev === d.control.rev;
 /** เรื่องที่เจ้าของควรรู้ เฉพาะตอนออนไลน์ */
@@ -57,7 +61,11 @@ export function troubles(d) {
   const out = [];
   if (tankState(d) === false) out.push("น้ำในถังหมด ESP32 ล็อกปั๊มไว้จนกว่าจะเติมน้ำ");
   if (d.state.error) out.push(`ESP32 ไม่รับการตั้งค่าล่าสุด (${d.state.error}) และยังใช้ชุดเดิมอยู่`);
-  if (synced(d)) for (const c of channels(d.setup)) if (d.state.v?.[c.id] == null && !c.hum) out.push(`อ่านค่า ${c.name} ไม่ได้ ตรวจสายเซนเซอร์ เงื่อนไขที่ใช้ค่านี้จะไม่ทำงาน`);
+  const rods = entries(d.setup.in).filter(([, x]) => x.rod), old = rods.length && !fwAtLeast(d, 2);
+  if (old) out.push(`${rods.map(([, x]) => x.name).join(" และ ")} ตั้งเป็นแบบแท่งเหล็ก แต่ ESP32 ยังใช้เฟิร์มแวร์รุ่นเก่า เสียบ USB แล้วอัปโหลดบอร์ดใหม่ 1 ครั้ง`);
+  if (synced(d)) for (const c of channels(d.setup)) if (d.state.v?.[c.id] == null && !c.hum) out.push(!old && d.setup.in[c.id]?.rod
+    ? `${c.name}: อ่านค่าไม่ได้ หรือรดครบ 3 รอบแล้วค่ายังแห้งสุด ระบบจึงหยุดรดจากค่านี้ ตรวจว่าหัววัดเสียบอยู่ในดิน สายไม่หลุด และน้ำไหลจริง`
+    : `อ่านค่า ${c.name} ไม่ได้ ตรวจสายเซนเซอร์ เงื่อนไขที่ใช้ค่านี้จะไม่ทำงาน`);
   return out;
 }
 

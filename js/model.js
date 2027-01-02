@@ -1,6 +1,6 @@
 // ชนิด INPUT / OUTPUT ขาที่ใช้ได้ และการตรวจการตั้งค่า ต้องตรงกับ firmware/VerdantPulse/vp_logic.h และ vp_setup.h
 export const IN_TYPES = {
-  soil: { name: "ความชื้นดิน", part: "เซนเซอร์แบบ capacitive (ขา AOUT)", unit: "%", kind: "analog", a: 3000, b: 1300, low0: "แห้ง", high0: "เปียก", icon: "drop", color: "var(--c-soil)" },
+  soil: { name: "ความชื้นดิน", part: "แบบ capacitive (ขา AOUT) หรือแท่งเหล็ก (ขา AO)", unit: "%", kind: "analog", a: 3000, b: 1300, low0: "แห้ง", high0: "เปียก", icon: "drop", color: "var(--c-soil)" },
   dht22: { name: "อากาศ (DHT22)", label: "อากาศ", part: "อุณหภูมิและความชื้นอากาศ", unit: "°C", kind: "dht", icon: "temp", color: "var(--c-temp)" },
   dht11: { name: "อากาศ (DHT11)", label: "อากาศ", part: "อุณหภูมิและความชื้นอากาศ", unit: "°C", kind: "dht", icon: "temp", color: "var(--c-temp)" },
   ds18b20: { name: "อุณหภูมิ (DS18B20)", label: "อุณหภูมิ", part: "แบบกันน้ำ ต้องมี R 4.7kΩ ดึงขึ้น 3.3V", unit: "°C", kind: "data", icon: "temp", color: "var(--c-temp)" },
@@ -73,6 +73,14 @@ export function setButton(s, x, out) {
   x.out = out;
   if (isWater(s.out[out].type)) x.sec = Math.max(1, Math.min(300, Math.round(x.sec) || 60)); else delete x.sec;
 }
+/** เซนเซอร์ดินแบบแท่งเหล็ก: แห้งสุดอ่านได้ 4095 ซึ่งแบบ capacitive ถือว่าสายหลุด เปลี่ยนค่าแห้งให้เฉพาะตอนที่ยังเป็นค่าตั้งต้น */
+export const ROD_DRY_RAW = 3500;
+export function setRod(x, on) {
+  const from = on ? IN_TYPES.soil.a : ROD_DRY_RAW, to = on ? ROD_DRY_RAW : IN_TYPES.soil.a;
+  if (x.a === from) x.a = to;
+  if (on) x.rod = true; else delete x.rod;
+}
+export const partOf = (x, T) => (x.type !== "soil" ? T.part : x.rod ? "ขา AO จ่ายไฟ 3.3V เท่านั้น" : "ขา AOUT");
 /** ตู้นี้มีปุ่มที่สั่ง OUTPUT ได้หรือไม่ */
 export const hasPanel = (s) => entries(s?.in).some(([, x]) => x.type === "button" && s.out?.[x.out]);
 function numbered(o, name) {

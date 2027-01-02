@@ -19,7 +19,7 @@ const readings={"$k":{".validate":`$k.matches(/^i[0-5]h?$/) && ${num(-55,125)}`}
 const cond={".validate":"newData.hasChildren(['in','op','v'])",in:V("newData.isString() && newData.val().matches(/^i[0-5]h?$/)"),op:V(oneOf('lt','gt','is')),v:V(num(-55,125)),$other:no};
 const hasOut="newData.isString() && newData.val().matches(/^o[0-5]$/) && newData.parent().parent().parent().child('out').child(newData.val()).exists()";
 const setup={
- in:{$k:{...key('/^i[0-5]$/',"newData.hasChildren(['type','pin','name'])"),type:V(oneOf('soil','ldr','analog','dht11','dht22','ds18b20','float','pir','button')),pin,name:label,a:V(num(0,4095)),b:V(num(0,4095)),low:V(bool),
+ in:{$k:{...key('/^i[0-5]$/',"newData.hasChildren(['type','pin','name'])"),type:V(oneOf('soil','ldr','analog','dht11','dht22','ds18b20','float','pir','button')),pin,name:label,a:V(num(0,4095)),b:V(num(0,4095)),low:V(bool),rod:V(bool),
   // ปุ่มหน้าตู้: สั่ง OUTPUT ที่มีอยู่จริง
   out:V(hasOut),sec:V(num(1,300)),latch:V(bool),$other:no}},
  out:{$k:{...key('/^o[0-5]$/',"newData.hasChildren(['type','pin','name','low'])"),type:V(oneOf('pump','valve','light','fan','mist','other')),pin,name:label,low:V(bool),$other:no}},

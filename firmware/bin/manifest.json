@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "chip": "ESP32",
   "parts": [
     {
@@ -23,8 +23,8 @@
     {
       "file": "firmware.bin",
       "address": 65536,
-      "size": 992032,
-      "sha256": "c89099494001ef3963a01456d8cde7583fa1c79abf6eed4cb48520ea5a303bd8"
+      "size": 993040,
+      "sha256": "f74acd85ac2f84f4b1ee1a5851e34306e25b2b609fef52f18c148dd637d6fda3"
     }
   ]
 }
